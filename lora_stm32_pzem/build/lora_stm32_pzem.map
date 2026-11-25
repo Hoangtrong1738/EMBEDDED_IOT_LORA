@@ -65,7 +65,9 @@ c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/
 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpdf2.o)
                               build/LoRa.o (__aeabi_dcmpgt)
 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
-                              build/LoRa.o (__aeabi_i2f)
+                              build/pzem004t.o (__aeabi_ui2f)
+c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+                              build/pzem004t.o (__aeabi_fdiv)
 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
                               build/LoRa.o (__aeabi_fcmplt)
 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_fixsfsi.o)
@@ -1066,6 +1068,45 @@ Discarded input sections
  .text          0x00000000        0x0 build/dht11.o
  .data          0x00000000        0x0 build/dht11.o
  .bss           0x00000000        0x0 build/dht11.o
+ .text          0x00000000        0x0 build/pzem004t.o
+ .data          0x00000000        0x0 build/pzem004t.o
+ .bss           0x00000000        0x0 build/pzem004t.o
+ .text.calculateCRC
+                0x00000000       0x42 build/pzem004t.o
+ .text.sendReceive
+                0x00000000       0xe0 build/pzem004t.o
+ .text.readRegisters
+                0x00000000       0x50 build/pzem004t.o
+ .text.PZEM_Init
+                0x00000000       0x1c build/pzem004t.o
+ .text.PZEM_ReadAll
+                0x00000000        0xc build/pzem004t.o
+ .text.PZEM_Voltage
+                0x00000000       0x1c build/pzem004t.o
+ .text.PZEM_Current
+                0x00000000       0x28 build/pzem004t.o
+ .text.PZEM_Power
+                0x00000000       0x28 build/pzem004t.o
+ .text.PZEM_Energy
+                0x00000000       0x28 build/pzem004t.o
+ .text.PZEM_Frequency
+                0x00000000       0x1c build/pzem004t.o
+ .text.PZEM_PowerFactor
+                0x00000000       0x1c build/pzem004t.o
+ .text.PZEM_ResetEnergy
+                0x00000000       0x38 build/pzem004t.o
+ .debug_info    0x00000000      0xda2 build/pzem004t.o
+ .debug_abbrev  0x00000000      0x25f build/pzem004t.o
+ .debug_loc     0x00000000      0x7d9 build/pzem004t.o
+ .debug_aranges
+                0x00000000       0x78 build/pzem004t.o
+ .debug_ranges  0x00000000       0x98 build/pzem004t.o
+ .debug_line    0x00000000      0x6d7 build/pzem004t.o
+ .debug_str     0x00000000      0x75c build/pzem004t.o
+ .comment       0x00000000       0x46 build/pzem004t.o
+ .debug_frame   0x00000000      0x14c build/pzem004t.o
+ .ARM.attributes
+                0x00000000       0x2d build/pzem004t.o
  .text          0x00000000        0x0 build/dht11_decode.o
  .data          0x00000000        0x0 build/dht11_decode.o
  .bss           0x00000000        0x0 build/dht11_decode.o
@@ -1617,6 +1658,14 @@ Discarded input sections
  .debug_frame   0x00000000       0x4c c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
  .ARM.attributes
                 0x00000000       0x1d c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
+ .text          0x00000000      0x2a0 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+ .data          0x00000000        0x0 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+ .bss           0x00000000        0x0 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+ .debug_line_str
+                0x00000000       0xca c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+ .debug_frame   0x00000000       0x38 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+ .ARM.attributes
+                0x00000000       0x1d c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
  .text          0x00000000       0xec c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
  .data          0x00000000        0x0 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
  .bss           0x00000000        0x0 c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
@@ -1687,6 +1736,7 @@ LOAD build/syscalls.o
 LOAD build/LoRa.o
 LOAD build/lora_data.o
 LOAD build/dht11.o
+LOAD build/pzem004t.o
 LOAD build/dht11_decode.o
 LOAD build/freertos.o
 LOAD build/croutine.o
@@ -3418,6 +3468,7 @@ HAL_GetDEVID                                      build/stm32f1xx_hal.o
 HAL_GetHalVersion                                 build/stm32f1xx_hal.o
 HAL_GetREVID                                      build/stm32f1xx_hal.o
 HAL_GetTick                                       build/stm32f1xx_hal.o
+                                                  build/pzem004t.o
                                                   build/stm32f1xx_hal_uart.o
                                                   build/stm32f1xx_hal_spi.o
                                                   build/stm32f1xx_hal_flash.o
@@ -3726,6 +3777,7 @@ HAL_UART_Receive_IT                               build/stm32f1xx_hal_uart.o
 HAL_UART_RxCpltCallback                           build/stm32f1xx_hal_uart.o
 HAL_UART_RxHalfCpltCallback                       build/stm32f1xx_hal_uart.o
 HAL_UART_Transmit                                 build/stm32f1xx_hal_uart.o
+                                                  build/pzem004t.o
                                                   build/node_lora.o
 HAL_UART_Transmit_DMA                             build/stm32f1xx_hal_uart.o
 HAL_UART_Transmit_IT                              build/stm32f1xx_hal_uart.o
@@ -3777,6 +3829,15 @@ MX_USART1_UART_Init                               build/usart.o
 MemManage_Handler                                 build/stm32f1xx_it.o
 NMI_Handler                                       build/stm32f1xx_it.o
 PVD_IRQHandler                                    build/startup_stm32f103xb.o
+PZEM_Current                                      build/pzem004t.o
+PZEM_Energy                                       build/pzem004t.o
+PZEM_Frequency                                    build/pzem004t.o
+PZEM_Init                                         build/pzem004t.o
+PZEM_Power                                        build/pzem004t.o
+PZEM_PowerFactor                                  build/pzem004t.o
+PZEM_ReadAll                                      build/pzem004t.o
+PZEM_ResetEnergy                                  build/pzem004t.o
+PZEM_Voltage                                      build/pzem004t.o
 PendSV_Handler                                    build/port.o
 RCC_IRQHandler                                    build/startup_stm32f103xb.o
 RTC_Alarm_IRQHandler                              build/startup_stm32f103xb.o
@@ -3871,7 +3932,10 @@ __aeabi_fcmpgt                                    c:/Program Files (x86)/Arm GNU
 __aeabi_fcmple                                    c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
 __aeabi_fcmplt                                    c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
                                                   build/LoRa.o
-__aeabi_fmul                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_mulsf3.o)
+__aeabi_fdiv                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+                                                  build/pzem004t.o
+__aeabi_fmul                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+                                                  c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_mulsf3.o)
                                                   build/LoRa.o
 __aeabi_frsub                                     c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
 __aeabi_fsub                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
@@ -3883,6 +3947,7 @@ __aeabi_l2f                                       c:/Program Files (x86)/Arm GNU
 __aeabi_ui2d                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubdf3.o)
                                                   build/LoRa.o
 __aeabi_ui2f                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
+                                                  build/pzem004t.o
 __aeabi_ul2d                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubdf3.o)
 __aeabi_ul2f                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_addsubsf3.o)
 __bss_end__                                       c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp/crt0.o
@@ -3892,6 +3957,7 @@ __cmpdf2                                          c:/Program Files (x86)/Arm GNU
 __cmpsf2                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
 __deregister_frame_info                           c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp/crtbegin.o
 __divdf3                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivdf3.o)
+__divsf3                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
 __dso_handle                                      c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp/crtbegin.o
 __env                                             build/syscalls.o
 __eqdf2                                           c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpdf2.o)
@@ -3947,7 +4013,8 @@ __malloc_unlock                                   c:/Program Files (x86)/Arm GNU
                                                   c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libc_nano.a(libc_a-mallocr.o)
                                                   c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libc_nano.a(libc_a-freer.o)
 __muldf3                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivdf3.o)
-__mulsf3                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_mulsf3.o)
+__mulsf3                                          c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_muldivsf3.o)
+                                                  c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_mulsf3.o)
 __nedf2                                           c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpdf2.o)
 __nesf2                                           c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libgcc.a(_arm_cmpsf2.o)
 __preinit_array_end                               c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/bin/../lib/gcc/arm-none-eabi/13.3.1/thumb/v7-m/nofp\libc_nano.a(libc_a-init.o)

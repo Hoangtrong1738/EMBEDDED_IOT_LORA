@@ -68,6 +68,7 @@ Core/Src/syscalls.c \
 hardware/lora/src/LoRa.c \
 software/scr/lora_data.c \
 hardware/dht11/src/dht11.c \
+hardware/pzem/scr/pzem004t.c\
 hardware/dht11/src/dht11_decode.c \
 Core/Src/freertos.c \
 Middlewares/Third_Party/FreeRTOS/Source/croutine.c \
@@ -148,6 +149,7 @@ C_INCLUDES =  \
 -IDrivers/CMSIS/Include \
 -Ihardware/lora/inc \
 -Ihardware/dht11/inc \
+-Ihardware/pzem/inc\
 -Isoftware/inc \
 -IMiddlewares/Third_Party/FreeRTOS/Source/include \
 -IMiddlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS \

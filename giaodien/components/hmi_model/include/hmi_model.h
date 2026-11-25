@@ -1,0 +1,192 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HMI_NODE_COUNT          4U
+#define HMI_NODE_OFFLINE_MS     30000U
+#define HMI_GW_TIMEOUT_MS       10000U
+
+/* Bitmask bat/tat va canh bao 5 nguong */
+#define HMI_MASK_VOLT           (1U << 0)
+#define HMI_MASK_AMP            (1U << 1)
+#define HMI_MASK_WATT           (1U << 2)
+#define HMI_MASK_TEMP           (1U << 3)
+#define HMI_MASK_HUM            (1U << 4)
+#define HMI_MASK_ALL            0x1FU
+
+/* Co loi cam bien tu byte status STM32 (0x00 = OK) */
+#define HMI_ST_PZEM_ERR         (1U << 0)
+#define HMI_ST_DHT_ERR          (1U << 1)
+
+/* 7 trang thai cua tung Node */
+typedef enum {
+    HMI_NODE_STANDBY = 0,   /* Du phong (chua lap phan cung) */
+    HMI_NODE_WAIT,          /* Cho goi LoRa dau tien */
+    HMI_NODE_ONLINE,        /* An toan (< 85% nguong) */
+    HMI_NODE_WARNING,       /* Gan nguong (85% - 99%) */
+    HMI_NODE_ALARM,         /* Qua nguong (>= 100%) */
+    HMI_NODE_SENSOR_ERR,    /* Loi cam bien PZEM/DHT */
+    HMI_NODE_OFFLINE,       /* Mat ket noi (> 30s) */
+} hmi_node_state_t;
+
+/* 4 che do mang Uplink Gateway */
+typedef enum {
+    HMI_NET_MODE_OFF  = 0,
+    HMI_NET_MODE_WIFI = 1,
+    HMI_NET_MODE_4G   = 2,
+    HMI_NET_MODE_AUTO = 3,
+} hmi_net_mode_t;
+
+/* Kenh mang dang hoat dong thuc te */
+typedef enum {
+    HMI_NET_ACT_NONE = 0,
+    HMI_NET_ACT_WIFI = 1,
+    HMI_NET_ACT_4G   = 2,
+} hmi_net_active_t;
+
+/* 6 trang thai mang Gateway & UART */
+typedef enum {
+    HMI_NET_WIFI_OK = 0,
+    HMI_NET_4G_OK,
+    HMI_NET_CONNECTING,
+    HMI_NET_MQTT_ERR,
+    HMI_NET_OFFLINE_LOCAL,
+    HMI_NET_GW_LOST,
+} hmi_net_state_t;
+
+/* Hanh dong bo sung trong lenh NETSET */
+typedef enum {
+    HMI_NET_ACTION_APPLY          = 0,
+    HMI_NET_ACTION_RECONNECT_WIFI = 1,
+    HMI_NET_ACTION_RESET_4G       = 2,
+    HMI_NET_ACTION_MUTE_BUZZER    = 3,
+} hmi_net_action_t;
+
+typedef struct {
+    uint16_t period_s;      /* 1..3600 s, mac dinh 5 s */
+    uint16_t volt_max;      /* 200..300 V, mac dinh 250 V */
+    uint16_t amp_max_x10;   /* 5..300 (0.5..30.0 A), mac dinh 100 (10.0 A) */
+    uint16_t watt_max;      /* 100..6000 W, mac dinh 2200 W */
+    uint16_t temp_max;      /* 20..100 C, mac dinh 50 C */
+    uint16_t hum_max;       /* 30..100 %, mac dinh 85 % */
+    uint8_t en_mask;        /* bit0..4 bat/tat tung nguong */
+    uint8_t buzzer_node;    /* 0/1 coi tai Node */
+    uint8_t buzzer_gw;      /* 0/1 coi tai Gateway */
+} hmi_node_limits_t;
+
+typedef struct {
+    uint8_t id;             /* 1..4 */
+    bool provisioned;       /* true voi Node 01 mac dinh; Node 02..04 tu dong bat khi co goi */
+    bool has_data;
+    uint16_t seq;
+    uint16_t voltage_x10;   /* 2245 = 224.5 V */
+    uint32_t current_ma;    /* 2450 = 2.45 A */
+    uint32_t power_mw;      /* 549000 = 549 W */
+    uint32_t energy_wh;     /* 12480 = 12.48 kWh */
+    int16_t temp_x10;       /* 315 = 31.5 C */
+    uint16_t hum_pct;       /* 68 = 68 % */
+    uint8_t status;         /* 0x00 = OK; bit0=PZEM err, bit1=DHT err */
+    int16_t rssi;           /* dBm */
+    int16_t snr_x10;        /* 85 = 8.5 dB */
+    bool has_rf;
+    uint32_t last_rx_ms;
+    hmi_node_limits_t limits;
+    hmi_node_state_t state;
+    uint8_t warn_mask;
+    uint8_t alarm_mask;
+} hmi_node_t;
+
+typedef struct {
+    hmi_net_mode_t mode;
+    hmi_net_active_t active;
+    bool wifi_ok;
+    int16_t wifi_rssi;
+    bool g4_ok;
+    uint8_t g4_csq;
+    bool mqtt_en;
+    bool mqtt_ok;
+    bool gw_buzzer_en;
+    bool gw_buzzer_sounding;
+    char ssid[33];
+    char ip[24];
+    char operator_name[24];
+    uint32_t last_gw_rx_ms;
+    bool gw_seen;
+    hmi_net_state_t state;
+} hmi_net_info_t;
+
+typedef struct {
+    char cmd[16];
+    uint8_t id;
+    uint8_t err;
+    uint32_t rx_ms;
+    uint32_t counter;
+} hmi_ack_info_t;
+
+typedef struct {
+    hmi_node_t nodes[HMI_NODE_COUNT];
+    hmi_net_info_t net;
+    hmi_ack_info_t last_ack;
+    bool demo_mode;
+    bool dark_theme;
+    uint8_t brightness_pct;
+    uint32_t revision;      /* Tang moi khi du lieu thay doi */
+} hmi_model_t;
+
+/* Khoi tao mo hinh & mutex */
+esp_err_t hmi_model_init(void);
+
+/* Gia tri mac dinh va gioi han bien cho nguong */
+void hmi_limits_defaults(hmi_node_limits_t *lim);
+void hmi_limits_clamp(hmi_node_limits_t *lim);
+
+/* Lay ban sao an toan (thread-safe) de LVGL hien thi */
+void hmi_model_get_snapshot(hmi_model_t *out);
+
+/* Cap nhat tu ban tin UART2 Gateway -> HMI */
+void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
+                         uint32_t current_ma, uint32_t power_mw, uint32_t energy_wh,
+                         int16_t temp_x10, uint16_t hum_pct, uint8_t status,
+                         bool has_rf, int16_t rssi, int16_t snr_x10, uint32_t now_ms);
+
+void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);
+
+void hmi_model_apply_net(hmi_net_mode_t mode, hmi_net_active_t active,
+                         bool wifi_ok, int16_t wifi_rssi,
+                         bool g4_ok, uint8_t g4_csq,
+                         bool mqtt_ok, bool gw_buzzer_en,
+                         const char *ssid, const char *ip, const char *op,
+                         bool has_mqtt_en, bool mqtt_en,
+                         uint32_t now_ms);
+
+void hmi_model_apply_ack(const char *cmd, uint8_t id, uint8_t err, uint32_t now_ms);
+
+/* Cap nhat cuc bo ngay khi nguoi dung thao tac tren giao dien */
+void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);
+void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
+                             hmi_net_action_t action, uint32_t now_ms);
+void hmi_model_set_local_wifi_ssid(const char *ssid);
+void hmi_model_set_demo_mode(bool enable, uint32_t now_ms);
+void hmi_model_set_dark_theme(bool dark);
+void hmi_model_set_brightness(uint8_t pct);
+
+/* Watchdog timeout (10s GW, 30s Node) + mo phong DEMO MODE; tra ve true neu vua phuc hoi GW */
+bool hmi_model_tick(uint32_t now_ms);
+
+/* Kiem tra co phai vua ket noi lai GW tu GW_LOST hay chua */
+bool hmi_model_is_gw_connected(void);
+
+/* Chuoi hien thi tieng Viet cho trang thai Node / Mang */
+const char *hmi_node_state_label(hmi_node_state_t st);
+const char *hmi_net_state_label(hmi_net_state_t st);
+const char *hmi_net_mode_label(hmi_net_mode_t mode);
+
+#ifdef __cplusplus
+}
+#endif

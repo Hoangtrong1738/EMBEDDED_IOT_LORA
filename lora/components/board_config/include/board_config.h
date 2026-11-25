@@ -1,22 +1,47 @@
 #pragma once
 /* Tat ca chan va thong so phan cung o day. Doi day / doi man hinh chi sua file nay. */
 
-/* SX127x DIO0. Neu phan cung dung chan khac, chi sua dong nay. */
-#define LORA_DIO0_PIN       16
+/* SX1278 LoRa tren SPI3 theo schematic gateway_esp32_lora.kicad_sch:
+ * SCK=GPIO4, MISO=GPIO5, MOSI=GPIO6, NSS(CS)=GPIO7, RST=GPIO2, DIO0=GPIO1 */
+#define LORA_SCK_PIN        4
+#define LORA_MISO_PIN       5
+#define LORA_MOSI_PIN       6
+#define LORA_CS_PIN         7
+#define LORA_RST_PIN        2
+#define LORA_DIO0_PIN       1
 
-/* Product LEDs are active high. */
-#define GATEWAY_LED_SYSTEM_PIN   42
-/* GPIO35/36 are valid only on the confirmed non-Octal-PSRAM board variant. */
-#define GATEWAY_LED_LINK_PIN     35
-#define GATEWAY_LED_ALARM_PIN    36
+/* 3 LED trang thai (active high): D1=IO45, D2=IO46, D3=IO38 */
+#define GATEWAY_LED_SYSTEM_PIN   38
+#define GATEWAY_LED_LINK_PIN     45
+#define GATEWAY_LED_ALARM_PIN    46
 #define GATEWAY_LED_ACTIVE_LEVEL  1
 #define GATEWAY_LED_IDLE_LEVEL    0
-#define GATEWAY_LED_BLINK_MS     400U
+#define GATEWAY_LINK_BLINK_MS     300U
+#define GATEWAY_OFFLINE_ALARM_BLINK_MS 600U
+#define GATEWAY_ALERT_BLINK_MS    400U
 
-#define GATEWAY_BUZZER_PIN       38
+/* Coi bao dong BZ1 qua Q1 (2N3904) + R4 (1k) tai IO3 */
+#define GATEWAY_BUZZER_PIN       3
+
+/* UART0 Debug / Forwarding */
 #define GATEWAY_UART_TX_PIN      43
 #define GATEWAY_UART_RX_PIN      44
 #define GATEWAY_UART_BAUD_RATE   115200U
+
+/* Module 4G SIM7670C (J3 - 7 pin) tren UART1 */
+#define SIM7670_UART_TX_PIN      17
+#define SIM7670_UART_RX_PIN      18
+#define SIM7670_PEN_PIN          42
+#define SIM7670_DTR_PIN          41
+#define SIM7670_NET_PIN          39
+
+/* UART2 mo rong tren J5 */
+#define GATEWAY_UART2_TX_PIN     15
+#define GATEWAY_UART2_RX_PIN     16
+
+/* Bus I2C0 tren J1 */
+#define GATEWAY_I2C_SCL_PIN      48
+#define GATEWAY_I2C_SDA_PIN      47
 
 /* ---- Man hinh ILI9341 tren SPI2 ---- */
 #define LCD_SPI_HOST        SPI2_HOST
@@ -59,6 +84,7 @@
 #define LVGL_TASK_CORE      1
 
 /* ---- Cam ung dien tro XPT2046, dung chung bus SPI2 cua ILI9341 ---- */
+#define TOUCH_PIN_MISO      13
 #define TOUCH_PIN_CS        21
 #define TOUCH_PIN_IRQ       40
 #define TOUCH_ENABLE        0

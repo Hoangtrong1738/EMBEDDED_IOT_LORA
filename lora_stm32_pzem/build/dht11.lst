@@ -1,4 +1,4 @@
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 1
 
 
    1              		.cpu cortex-m3
@@ -58,7 +58,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
   31:hardware/dht11/src/dht11.c **** static void dht11_set_input(void)
   32:hardware/dht11/src/dht11.c **** {
   26              		.loc 1 32 1 view -0
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 2
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 2
 
 
   27              		.cfi_startproc
@@ -118,7 +118,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
   74              		.syntax unified
   75              		.thumb
   76              		.thumb_func
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 3
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 3
 
 
   78              	dht11_set_output:
@@ -178,7 +178,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  120              		@ sp needed
  121 0024 5DF804FB 		ldr	pc, [sp], #4
  122              	.L8:
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 4
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 4
 
 
  123              		.align	2
@@ -238,7 +238,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  172 0022 009A     		ldr	r2, [sp]
  173              	.LBE2:
  174              		.loc 1 46 5 view .LVU33
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 5
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 5
 
 
   47:hardware/dht11/src/dht11.c ****     __HAL_RCC_GPIOB_CLK_ENABLE();
@@ -298,7 +298,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
   53:hardware/dht11/src/dht11.c **** }
  223              		.loc 1 53 1 is_stmt 0 view .LVU51
  224 005c 03B0     		add	sp, sp, #12
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 6
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 6
 
 
  225              	.LCFI8:
@@ -358,7 +358,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
   60:hardware/dht11/src/dht11.c ****     }
   61:hardware/dht11/src/dht11.c ****     if (timer_clock_hz < 1000000U || timer_clock_hz % 1000000U != 0U) {
  275              		.loc 1 61 5 is_stmt 1 view .LVU60
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 7
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 7
 
 
  276              		.loc 1 61 8 is_stmt 0 view .LVU61
@@ -418,7 +418,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  321              		.loc 1 70 44 is_stmt 0 view .LVU78
  322 0062 8361     		str	r3, [r0, #24]
   71:hardware/dht11/src/dht11.c ****     if (HAL_TIM_IC_Init(&s_capture_timer) != HAL_OK) return -1;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 8
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 8
 
 
  323              		.loc 1 71 5 is_stmt 1 view .LVU79
@@ -478,7 +478,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  363 008e 134B     		ldr	r3, .L26+24
  364 0090 1C70     		strb	r4, [r3]
   86:hardware/dht11/src/dht11.c ****     s_capture_task = NULL;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 9
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 9
 
 
  365              		.loc 1 86 5 is_stmt 1 view .LVU98
@@ -538,7 +538,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  412 00c8 3F420F00 		.word	999999
  413 00cc 40420F00 		.word	1000000
  414 00d0 00000000 		.word	s_capture_timer
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 10
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 10
 
 
  415 00d4 00000000 		.word	s_capture_count
@@ -598,7 +598,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
   94:hardware/dht11/src/dht11.c ****     dht11_set_output();
  463              		.loc 1 94 40 discriminator 1 view .LVU117
  464 001a 4FF0FF30 		mov	r0, #-1
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 11
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 11
 
 
  465 001e FBE7     		b	.L28
@@ -658,7 +658,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  514              	.LVL24:
  106:hardware/dht11/src/dht11.c ****     s_capture_task = task;
  515              		.loc 1 106 5 is_stmt 1 view .LVU128
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 12
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 12
 
 
  516              		.loc 1 106 20 is_stmt 0 view .LVU129
@@ -718,7 +718,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  559 0052 0E4B     		ldr	r3, .L41
  560 0054 0122     		movs	r2, #1
  561 0056 1A70     		strb	r2, [r3]
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 13
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 13
 
 
  118:hardware/dht11/src/dht11.c ****     if (HAL_TIM_IC_Start_IT(&s_capture_timer, TIM_CHANNEL_2) != HAL_OK) {
@@ -778,7 +778,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  598              		.loc 1 103 56 discriminator 3 view .LVU159
  599 0080 4FF0FF30 		mov	r0, #-1
  600              	.LVL33:
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 14
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 14
 
 
  103:hardware/dht11/src/dht11.c **** 
@@ -838,7 +838,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  649 000c FFF7FEFF 		bl	HAL_TIM_IC_Stop_IT
  650              	.LVL36:
  132:hardware/dht11/src/dht11.c ****     s_capture_task = NULL;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 15
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 15
 
 
  651              		.loc 1 132 5 is_stmt 1 view .LVU168
@@ -898,7 +898,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  700              		.cfi_offset 14, -4
  140:hardware/dht11/src/dht11.c ****     if (data == NULL) {
  701              		.loc 1 140 5 is_stmt 1 view .LVU177
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 16
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 16
 
 
  702              		.loc 1 140 8 is_stmt 0 view .LVU178
@@ -958,7 +958,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  742              	.LVL45:
  142:hardware/dht11/src/dht11.c ****     }
  743              		.loc 1 142 9 view .LVU192
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 17
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 17
 
 
  142:hardware/dht11/src/dht11.c ****     }
@@ -1018,7 +1018,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  791              	.L58:
  792 000c 00000000 		.word	s_capture_timer
  793              		.cfi_endproc
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 18
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 18
 
 
  794              	.LFE81:
@@ -1078,7 +1078,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  177:hardware/dht11/src/dht11.c ****         __HAL_TIM_DISABLE(timer);
  178:hardware/dht11/src/dht11.c ****         task = s_capture_task;
  179:hardware/dht11/src/dht11.c ****         s_capture_task = NULL;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 19
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 19
 
 
  180:hardware/dht11/src/dht11.c ****         if (task != NULL) {
@@ -1138,7 +1138,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  187:hardware/dht11/src/dht11.c **** }
  869              		.loc 1 187 5 is_stmt 1 view .LVU218
  187:hardware/dht11/src/dht11.c **** }
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 20
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 20
 
 
  870              		.loc 1 187 10 is_stmt 0 view .LVU219
@@ -1198,7 +1198,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  911 0066 1A70     		strb	r2, [r3]
  176:hardware/dht11/src/dht11.c ****         __HAL_TIM_DISABLE(timer);
  912              		.loc 1 176 9 is_stmt 1 view .LVU233
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 21
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 21
 
 
  913 0068 2268     		ldr	r2, [r4]
@@ -1258,7 +1258,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  954 00a4 002B     		cmp	r3, #0
  955 00a6 B3D0     		beq	.L60
  182:hardware/dht11/src/dht11.c ****         }
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 22
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 22
 
 
  956              		.loc 1 182 13 discriminator 1 view .LVU247
@@ -1318,7 +1318,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  1013              		.align	2
  1016              	s_capture_timer:
  1017 0000 00000000 		.space	72
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 23
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 23
 
 
  1017      00000000 
@@ -1342,53 +1342,53 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 1
  1032              		.file 14 "software/inc/delay.h"
  1033              		.file 15 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_rcc.h"
  1034              		.file 16 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_cortex.h"
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 24
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 24
 
 
 DEFINED SYMBOLS
                             *ABS*:00000000 dht11.c
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:19     .text.dht11_set_input:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:24     .text.dht11_set_input:00000000 dht11_set_input
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:68     .text.dht11_set_input:00000024 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:73     .text.dht11_set_output:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:78     .text.dht11_set_output:00000000 dht11_set_output
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:125    .text.dht11_set_output:00000028 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:130    .text.HAL_TIM_IC_MspInit:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:136    .text.HAL_TIM_IC_MspInit:00000000 HAL_TIM_IC_MspInit
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:232    .text.HAL_TIM_IC_MspInit:00000064 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:237    .text.dht11_init:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:243    .text.dht11_init:00000000 dht11_init
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:411    .text.dht11_init:000000c4 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1016   .bss.s_capture_timer:00000000 s_capture_timer
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1004   .bss.s_capture_count:00000000 s_capture_count
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:999    .bss.s_capture_active:00000000 s_capture_active
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:994    .bss.s_capture_done:00000000 s_capture_done
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:989    .bss.s_capture_task:00000000 s_capture_task
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:424    .text.dht11_start:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:430    .text.dht11_start:00000000 dht11_start
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:469    .text.dht11_start:00000020 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:475    .text.dht11_capture_start:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:481    .text.dht11_capture_start:00000000 dht11_capture_start
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:613    .text.dht11_capture_start:0000008c $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:623    .text.dht11_abort:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:629    .text.dht11_abort:00000000 dht11_abort
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:673    .text.dht11_abort:00000028 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:682    .text.dht11_capture_finish:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:688    .text.dht11_capture_finish:00000000 dht11_capture_finish
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:759    .text.dht11_capture_finish:00000040 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1010   .bss.s_capture_edges:00000000 s_capture_edges
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:766    .text.dht11_tim2_irq_handler:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:772    .text.dht11_tim2_irq_handler:00000000 dht11_tim2_irq_handler
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:792    .text.dht11_tim2_irq_handler:0000000c $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:797    .text.HAL_TIM_IC_CaptureCallback:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:803    .text.HAL_TIM_IC_CaptureCallback:00000000 HAL_TIM_IC_CaptureCallback
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:977    .text.HAL_TIM_IC_CaptureCallback:000000c0 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:986    .bss.s_capture_task:00000000 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:995    .bss.s_capture_done:00000000 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1000   .bss.s_capture_active:00000000 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1005   .bss.s_capture_count:00000000 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1007   .bss.s_capture_edges:00000000 $d
-C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s:1013   .bss.s_capture_timer:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:19     .text.dht11_set_input:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:24     .text.dht11_set_input:00000000 dht11_set_input
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:68     .text.dht11_set_input:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:73     .text.dht11_set_output:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:78     .text.dht11_set_output:00000000 dht11_set_output
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:125    .text.dht11_set_output:00000028 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:130    .text.HAL_TIM_IC_MspInit:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:136    .text.HAL_TIM_IC_MspInit:00000000 HAL_TIM_IC_MspInit
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:232    .text.HAL_TIM_IC_MspInit:00000064 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:237    .text.dht11_init:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:243    .text.dht11_init:00000000 dht11_init
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:411    .text.dht11_init:000000c4 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1016   .bss.s_capture_timer:00000000 s_capture_timer
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1004   .bss.s_capture_count:00000000 s_capture_count
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:999    .bss.s_capture_active:00000000 s_capture_active
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:994    .bss.s_capture_done:00000000 s_capture_done
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:989    .bss.s_capture_task:00000000 s_capture_task
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:424    .text.dht11_start:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:430    .text.dht11_start:00000000 dht11_start
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:469    .text.dht11_start:00000020 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:475    .text.dht11_capture_start:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:481    .text.dht11_capture_start:00000000 dht11_capture_start
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:613    .text.dht11_capture_start:0000008c $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:623    .text.dht11_abort:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:629    .text.dht11_abort:00000000 dht11_abort
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:673    .text.dht11_abort:00000028 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:682    .text.dht11_capture_finish:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:688    .text.dht11_capture_finish:00000000 dht11_capture_finish
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:759    .text.dht11_capture_finish:00000040 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1010   .bss.s_capture_edges:00000000 s_capture_edges
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:766    .text.dht11_tim2_irq_handler:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:772    .text.dht11_tim2_irq_handler:00000000 dht11_tim2_irq_handler
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:792    .text.dht11_tim2_irq_handler:0000000c $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:797    .text.HAL_TIM_IC_CaptureCallback:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:803    .text.HAL_TIM_IC_CaptureCallback:00000000 HAL_TIM_IC_CaptureCallback
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:977    .text.HAL_TIM_IC_CaptureCallback:000000c0 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:986    .bss.s_capture_task:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:995    .bss.s_capture_done:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1000   .bss.s_capture_active:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1005   .bss.s_capture_count:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1007   .bss.s_capture_edges:00000000 $d
+C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s:1013   .bss.s_capture_timer:00000000 $d
 
 UNDEFINED SYMBOLS
 HAL_GPIO_Init
@@ -1402,7 +1402,7 @@ xTaskGetCurrentTaskHandle
 ulTaskNotifyTake
 delay_us
 HAL_TIM_IC_Start_IT
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc5VKh8W.s 			page 25
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccOYVpjw.s 			page 25
 
 
 HAL_TIM_IC_Stop_IT

@@ -1,0 +1,656 @@
+#include "hmi_model.h"
+
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+static SemaphoreHandle_t s_mutex = NULL;
+static hmi_model_t s_model;
+static hmi_model_t s_real_backup;
+static bool s_has_backup = false;
+static uint32_t s_last_demo_ms = 0U;
+static uint32_t s_demo_step = 0U;
+static bool s_gw_was_lost = false;
+
+static void lock_model(void)
+{
+    if (s_mutex != NULL) {
+        (void)xSemaphoreTake(s_mutex, portMAX_DELAY);
+    }
+}
+
+static void unlock_model(void)
+{
+    if (s_mutex != NULL) {
+        (void)xSemaphoreGive(s_mutex);
+    }
+}
+
+static uint16_t clamp_u16(uint16_t v, uint16_t lo, uint16_t hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+void hmi_limits_defaults(hmi_node_limits_t *lim)
+{
+    if (lim == NULL) return;
+    lim->period_s = 5U;
+    lim->volt_max = 250U;
+    lim->amp_max_x10 = 100U;
+    lim->watt_max = 2200U;
+    lim->temp_max = 50U;
+    lim->hum_max = 85U;
+    lim->en_mask = HMI_MASK_ALL;
+    lim->buzzer_node = 1U;
+    lim->buzzer_gw = 1U;
+}
+
+void hmi_limits_clamp(hmi_node_limits_t *lim)
+{
+    if (lim == NULL) return;
+    lim->period_s = clamp_u16(lim->period_s, 1U, 3600U);
+    lim->volt_max = clamp_u16(lim->volt_max, 200U, 300U);
+    lim->amp_max_x10 = clamp_u16(lim->amp_max_x10, 5U, 300U);
+    lim->watt_max = clamp_u16(lim->watt_max, 100U, 6000U);
+    lim->temp_max = clamp_u16(lim->temp_max, 20U, 100U);
+    lim->hum_max = clamp_u16(lim->hum_max, 30U, 100U);
+    lim->en_mask &= HMI_MASK_ALL;
+    lim->buzzer_node = lim->buzzer_node ? 1U : 0U;
+    lim->buzzer_gw = lim->buzzer_gw ? 1U : 0U;
+}
+
+static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
+{
+    n->warn_mask = 0U;
+    n->alarm_mask = 0U;
+
+    if (!n->provisioned) {
+        n->state = HMI_NODE_STANDBY;
+        return;
+    }
+    if (!n->has_data) {
+        n->state = HMI_NODE_WAIT;
+        return;
+    }
+    if ((uint32_t)(now_ms - n->last_rx_ms) >= HMI_NODE_OFFLINE_MS) {
+        n->state = HMI_NODE_OFFLINE;
+        return;
+    }
+    if (n->status != 0U) {
+        n->state = HMI_NODE_SENSOR_ERR;
+        return;
+    }
+
+    const hmi_node_limits_t *l = &n->limits;
+
+    /* Dien ap: voltage_x10 vs volt_max * 10 */
+    if (l->en_mask & HMI_MASK_VOLT) {
+        const uint32_t lim_v = (uint32_t)l->volt_max * 10U;
+        if (n->voltage_x10 >= lim_v) {
+            n->alarm_mask |= HMI_MASK_VOLT;
+        } else if ((uint32_t)n->voltage_x10 * 100U >= lim_v * 85U) {
+            n->warn_mask |= HMI_MASK_VOLT;
+        }
+    }
+    /* Dong dien: current_ma vs amp_max_x10 * 100 mA */
+    if (l->en_mask & HMI_MASK_AMP) {
+        const uint32_t lim_ma = (uint32_t)l->amp_max_x10 * 100U;
+        if (n->current_ma >= lim_ma) {
+            n->alarm_mask |= HMI_MASK_AMP;
+        } else if ((uint64_t)n->current_ma * 100ULL >= (uint64_t)lim_ma * 85ULL) {
+            n->warn_mask |= HMI_MASK_AMP;
+        }
+    }
+    /* Cong suat: power_mw vs watt_max * 1000 mW */
+    if (l->en_mask & HMI_MASK_WATT) {
+        const uint32_t lim_mw = (uint32_t)l->watt_max * 1000U;
+        if (n->power_mw >= lim_mw) {
+            n->alarm_mask |= HMI_MASK_WATT;
+        } else if ((uint64_t)n->power_mw * 100ULL >= (uint64_t)lim_mw * 85ULL) {
+            n->warn_mask |= HMI_MASK_WATT;
+        }
+    }
+    /* Nhiet do: temp_x10 vs temp_max * 10 */
+    if (l->en_mask & HMI_MASK_TEMP) {
+        const int32_t lim_t = (int32_t)l->temp_max * 10;
+        if (n->temp_x10 >= lim_t) {
+            n->alarm_mask |= HMI_MASK_TEMP;
+        } else if (n->temp_x10 > 0 && n->temp_x10 * 100 >= lim_t * 85) {
+            n->warn_mask |= HMI_MASK_TEMP;
+        }
+    }
+    /* Do am: hum_pct vs hum_max */
+    if (l->en_mask & HMI_MASK_HUM) {
+        const uint32_t lim_h = (uint32_t)l->hum_max;
+        if (n->hum_pct >= lim_h) {
+            n->alarm_mask |= HMI_MASK_HUM;
+        } else if ((uint32_t)n->hum_pct * 100U >= lim_h * 85U) {
+            n->warn_mask |= HMI_MASK_HUM;
+        }
+    }
+
+    if (n->alarm_mask != 0U) {
+        n->state = HMI_NODE_ALARM;
+    } else if (n->warn_mask != 0U) {
+        n->state = HMI_NODE_WARNING;
+    } else {
+        n->state = HMI_NODE_ONLINE;
+    }
+}
+
+static void eval_net_and_buzzer_locked(uint32_t now_ms)
+{
+    hmi_net_info_t *net = &s_model.net;
+
+    bool any_alarm = false;
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        if (s_model.nodes[i].state == HMI_NODE_ALARM) {
+            any_alarm = true;
+            break;
+        }
+    }
+    net->gw_buzzer_sounding = net->gw_buzzer_en && any_alarm;
+
+    if (!s_model.demo_mode) {
+        if (!net->gw_seen || (uint32_t)(now_ms - net->last_gw_rx_ms) >= HMI_GW_TIMEOUT_MS) {
+            net->state = HMI_NET_GW_LOST;
+            s_gw_was_lost = true;
+            return;
+        }
+    }
+
+    if (net->mode == HMI_NET_MODE_OFF) {
+        net->state = HMI_NET_OFFLINE_LOCAL;
+        return;
+    }
+
+    const bool link_up = (net->active == HMI_NET_ACT_WIFI && net->wifi_ok) ||
+                         (net->active == HMI_NET_ACT_4G && net->g4_ok);
+    if (!link_up) {
+        net->state = HMI_NET_CONNECTING;
+        return;
+    }
+    if (net->mqtt_en && !net->mqtt_ok) {
+        net->state = HMI_NET_MQTT_ERR;
+        return;
+    }
+    net->state = (net->active == HMI_NET_ACT_4G) ? HMI_NET_4G_OK : HMI_NET_WIFI_OK;
+}
+
+static void init_default_state_locked(void)
+{
+    memset(&s_model, 0, sizeof(s_model));
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        s_model.nodes[i].id = (uint8_t)(i + 1U);
+        s_model.nodes[i].provisioned = (i == 0U); /* Thuc te dang test 1 Node (Node 01) */
+        hmi_limits_defaults(&s_model.nodes[i].limits);
+        s_model.nodes[i].state = (i == 0U) ? HMI_NODE_WAIT : HMI_NODE_STANDBY;
+    }
+    s_model.net.mode = HMI_NET_MODE_AUTO;
+    s_model.net.active = HMI_NET_ACT_NONE;
+    s_model.net.mqtt_en = true;
+    s_model.net.gw_buzzer_en = true;
+    s_model.net.state = HMI_NET_GW_LOST;
+    strlcpy(s_model.net.ssid, "--", sizeof(s_model.net.ssid));
+    strlcpy(s_model.net.ip, "0.0.0.0", sizeof(s_model.net.ip));
+    strlcpy(s_model.net.operator_name, "--", sizeof(s_model.net.operator_name));
+    s_model.dark_theme = true;
+    s_model.brightness_pct = 100U;
+    s_model.revision = 1U;
+}
+
+esp_err_t hmi_model_init(void)
+{
+    if (s_mutex == NULL) {
+        s_mutex = xSemaphoreCreateMutex();
+    }
+    if (s_mutex == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    lock_model();
+    init_default_state_locked();
+    unlock_model();
+    return ESP_OK;
+}
+
+void hmi_model_get_snapshot(hmi_model_t *out)
+{
+    if (out == NULL) return;
+    lock_model();
+    *out = s_model;
+    unlock_model();
+}
+
+static void touch_gw_alive_locked(uint32_t now_ms)
+{
+    s_model.net.gw_seen = true;
+    s_model.net.last_gw_rx_ms = now_ms;
+}
+
+void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
+                         uint32_t current_ma, uint32_t power_mw, uint32_t energy_wh,
+                         int16_t temp_x10, uint16_t hum_pct, uint8_t status,
+                         bool has_rf, int16_t rssi, int16_t snr_x10, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT) return;
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    hmi_node_t *n = &target->nodes[node_id - 1U];
+    n->provisioned = true;
+    n->has_data = true;
+    n->seq = seq;
+    n->voltage_x10 = voltage_x10;
+    n->current_ma = current_ma;
+    n->power_mw = power_mw;
+    n->energy_wh = energy_wh;
+    n->temp_x10 = temp_x10;
+    n->hum_pct = hum_pct;
+    n->status = status;
+    if (has_rf) {
+        n->has_rf = true;
+        n->rssi = rssi;
+        n->snr_x10 = snr_x10;
+    }
+    n->last_rx_ms = now_ms;
+    target->net.gw_seen = true;
+    target->net.last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        eval_node_locked(n, now_ms);
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT || lim == NULL) return;
+    hmi_node_limits_t clean = *lim;
+    hmi_limits_clamp(&clean);
+
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    target->nodes[node_id - 1U].limits = clean;
+    target->net.gw_buzzer_en = (clean.buzzer_gw != 0U);
+    target->net.gw_seen = true;
+    target->net.last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        eval_node_locked(&s_model.nodes[node_id - 1U], now_ms);
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_apply_net(hmi_net_mode_t mode, hmi_net_active_t active,
+                         bool wifi_ok, int16_t wifi_rssi,
+                         bool g4_ok, uint8_t g4_csq,
+                         bool mqtt_ok, bool gw_buzzer_en,
+                         const char *ssid, const char *ip, const char *op,
+                         bool has_mqtt_en, bool mqtt_en,
+                         uint32_t now_ms)
+{
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    hmi_net_info_t *net = &target->net;
+    net->mode = (mode <= HMI_NET_MODE_AUTO) ? mode : HMI_NET_MODE_AUTO;
+    net->active = (active <= HMI_NET_ACT_4G) ? active : HMI_NET_ACT_NONE;
+    net->wifi_ok = wifi_ok;
+    net->wifi_rssi = wifi_rssi;
+    net->g4_ok = g4_ok;
+    net->g4_csq = (g4_csq <= 31U) ? g4_csq : 0U;
+    net->mqtt_ok = mqtt_ok;
+    if (has_mqtt_en) {
+        net->mqtt_en = mqtt_en;
+    }
+    net->gw_buzzer_en = gw_buzzer_en;
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        target->nodes[i].limits.buzzer_gw = gw_buzzer_en ? 1U : 0U;
+    }
+    if (ssid != NULL && ssid[0] != '\0') {
+        strlcpy(net->ssid, ssid, sizeof(net->ssid));
+    }
+    if (ip != NULL && ip[0] != '\0') {
+        strlcpy(net->ip, ip, sizeof(net->ip));
+    }
+    if (op != NULL && op[0] != '\0') {
+        strlcpy(net->operator_name, op, sizeof(net->operator_name));
+    }
+    net->gw_seen = true;
+    net->last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        touch_gw_alive_locked(now_ms);
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_apply_ack(const char *cmd, uint8_t id, uint8_t err, uint32_t now_ms)
+{
+    if (cmd == NULL) return;
+    lock_model();
+    strlcpy(s_model.last_ack.cmd, cmd, sizeof(s_model.last_ack.cmd));
+    s_model.last_ack.id = id;
+    s_model.last_ack.err = err;
+    s_model.last_ack.rx_ms = now_ms;
+    s_model.last_ack.counter++;
+    touch_gw_alive_locked(now_ms);
+    eval_net_and_buzzer_locked(now_ms);
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT || lim == NULL) return;
+    hmi_node_limits_t clean = *lim;
+    hmi_limits_clamp(&clean);
+
+    lock_model();
+    s_model.nodes[node_id - 1U].limits = clean;
+    s_model.net.gw_buzzer_en = (clean.buzzer_gw != 0U);
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        s_model.nodes[i].limits.buzzer_gw = clean.buzzer_gw;
+    }
+    eval_node_locked(&s_model.nodes[node_id - 1U], now_ms);
+    eval_net_and_buzzer_locked(now_ms);
+    if (s_model.demo_mode) {
+        strlcpy(s_model.last_ack.cmd, "SET", sizeof(s_model.last_ack.cmd));
+        s_model.last_ack.id = node_id;
+        s_model.last_ack.err = 0U;
+        s_model.last_ack.rx_ms = now_ms;
+        s_model.last_ack.counter++;
+    }
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
+                             hmi_net_action_t action, uint32_t now_ms)
+{
+    lock_model();
+    s_model.net.mode = mode;
+    s_model.net.mqtt_en = mqtt_en;
+    s_model.net.gw_buzzer_en = (action == HMI_NET_ACTION_MUTE_BUZZER) ? false : gw_bz;
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        s_model.nodes[i].limits.buzzer_gw = s_model.net.gw_buzzer_en ? 1U : 0U;
+    }
+
+    if (s_model.demo_mode) {
+        if (mode == HMI_NET_MODE_OFF) {
+            s_model.net.active = HMI_NET_ACT_NONE;
+            s_model.net.wifi_ok = false;
+            s_model.net.g4_ok = false;
+            s_model.net.mqtt_ok = false;
+            strlcpy(s_model.net.ip, "0.0.0.0", sizeof(s_model.net.ip));
+        } else if (mode == HMI_NET_MODE_4G) {
+            s_model.net.active = HMI_NET_ACT_4G;
+            s_model.net.wifi_ok = false;
+            s_model.net.g4_ok = true;
+            s_model.net.g4_csq = 23U;
+            s_model.net.mqtt_ok = mqtt_en;
+            strlcpy(s_model.net.ip, "10.24.8.12", sizeof(s_model.net.ip));
+        } else {
+            s_model.net.active = HMI_NET_ACT_WIFI;
+            s_model.net.wifi_ok = true;
+            s_model.net.wifi_rssi = -56;
+            s_model.net.g4_ok = true;
+            s_model.net.g4_csq = 22U;
+            s_model.net.mqtt_ok = mqtt_en;
+            strlcpy(s_model.net.ip, "192.168.1.45", sizeof(s_model.net.ip));
+        }
+        strlcpy(s_model.last_ack.cmd, "NETSET", sizeof(s_model.last_ack.cmd));
+        s_model.last_ack.id = 0U;
+        s_model.last_ack.err = 0U;
+        s_model.last_ack.rx_ms = now_ms;
+        s_model.last_ack.counter++;
+    }
+    eval_net_and_buzzer_locked(now_ms);
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_set_local_wifi_ssid(const char *ssid)
+{
+    if (ssid == NULL || ssid[0] == '\0') return;
+    lock_model();
+    strlcpy(s_model.net.ssid, ssid, sizeof(s_model.net.ssid));
+    s_model.revision++;
+    unlock_model();
+}
+
+static void populate_demo_step_locked(uint32_t now_ms)
+{
+    const uint32_t s = s_demo_step;
+
+    /* NODE 01: AN TOAN - dao dong nhe moi 2s */
+    hmi_node_t *n1 = &s_model.nodes[0];
+    n1->provisioned = true;
+    n1->has_data = true;
+    n1->seq = (uint16_t)(100U + s);
+    n1->voltage_x10 = (uint16_t)(2225U + (s % 5U) * 12U);
+    n1->current_ma = 2250U + (s % 4U) * 140U;
+    n1->power_mw = (uint32_t)n1->voltage_x10 * n1->current_ma / 10U;
+    n1->energy_wh = 12480U + s * 3U;
+    n1->temp_x10 = (int16_t)(312 + (int16_t)(s % 4U) * 4);
+    n1->hum_pct = (uint16_t)(65U + (s % 4U));
+    n1->status = 0x00U;
+    n1->has_rf = true;
+    n1->rssi = (int16_t)(-67 - (int16_t)(s % 4U));
+    n1->snr_x10 = 85;
+    n1->last_rx_ms = now_ms;
+
+    /* NODE 02: GAN NGUONG (238..241 V / 250 V = ~96%) */
+    hmi_node_t *n2 = &s_model.nodes[1];
+    n2->provisioned = true;
+    n2->has_data = true;
+    n2->seq = (uint16_t)(60U + s);
+    n2->voltage_x10 = (uint16_t)(2380U + (s % 3U) * 15U);
+    n2->current_ma = 8800U;
+    n2->power_mw = (uint32_t)n2->voltage_x10 * n2->current_ma / 10U;
+    n2->energy_wh = 28750U + s * 6U;
+    n2->temp_x10 = 445;
+    n2->hum_pct = 76U;
+    n2->status = 0x00U;
+    n2->has_rf = true;
+    n2->rssi = -76;
+    n2->snr_x10 = 62;
+    n2->last_rx_ms = now_ms;
+
+    /* NODE 03: CANH BAO (qua dong 11.8A & qua nhiet 54.5C) */
+    hmi_node_t *n3 = &s_model.nodes[2];
+    n3->provisioned = true;
+    n3->has_data = true;
+    n3->seq = (uint16_t)(42U + s);
+    n3->voltage_x10 = 2285U;
+    n3->current_ma = 11800U + (s % 3U) * 200U;
+    n3->power_mw = (uint32_t)n3->voltage_x10 * n3->current_ma / 10U;
+    n3->energy_wh = 54210U + s * 9U;
+    n3->temp_x10 = 545;
+    n3->hum_pct = 80U;
+    n3->status = 0x00U;
+    n3->has_rf = true;
+    n3->rssi = -81;
+    n3->snr_x10 = 45;
+    n3->last_rx_ms = now_ms;
+
+    /* NODE 04: luan phien OFFLINE va LOI CAM BIEN (DHT11) moi 4 buoc (8s) */
+    hmi_node_t *n4 = &s_model.nodes[3];
+    n4->provisioned = true;
+    n4->has_data = true;
+    n4->voltage_x10 = 2205U;
+    n4->current_ma = 1450U;
+    n4->power_mw = 319000U;
+    n4->energy_wh = 6120U;
+    n4->temp_x10 = 0;
+    n4->hum_pct = 0U;
+    n4->has_rf = true;
+    n4->rssi = -92;
+    n4->snr_x10 = -20;
+    if (((s / 4U) & 1U) == 0U) {
+        n4->seq = (uint16_t)(18U + s);
+        n4->status = HMI_ST_DHT_ERR;
+        n4->last_rx_ms = now_ms;
+    } else {
+        n4->status = 0x00U;
+        n4->last_rx_ms = (now_ms > 42000U) ? (now_ms - 42000U) : 0U;
+    }
+
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        eval_node_locked(&s_model.nodes[i], now_ms);
+    }
+    eval_net_and_buzzer_locked(now_ms);
+    s_model.revision++;
+}
+
+void hmi_model_set_demo_mode(bool enable, uint32_t now_ms)
+{
+    lock_model();
+    if (enable == s_model.demo_mode) {
+        unlock_model();
+        return;
+    }
+    if (enable) {
+        s_real_backup = s_model;
+        s_has_backup = true;
+        s_model.demo_mode = true;
+        s_demo_step = 0U;
+        s_last_demo_ms = now_ms;
+        s_model.net.mode = HMI_NET_MODE_AUTO;
+        s_model.net.active = HMI_NET_ACT_WIFI;
+        s_model.net.wifi_ok = true;
+        s_model.net.wifi_rssi = -58;
+        s_model.net.g4_ok = true;
+        s_model.net.g4_csq = 22U;
+        s_model.net.mqtt_en = true;
+        s_model.net.mqtt_ok = true;
+        s_model.net.gw_buzzer_en = true;
+        s_model.net.gw_seen = true;
+        s_model.net.last_gw_rx_ms = now_ms;
+        strlcpy(s_model.net.ssid, "Nha_WiFi", sizeof(s_model.net.ssid));
+        strlcpy(s_model.net.ip, "192.168.1.45", sizeof(s_model.net.ip));
+        strlcpy(s_model.net.operator_name, "Viettel", sizeof(s_model.net.operator_name));
+        populate_demo_step_locked(now_ms);
+    } else {
+        const bool keep_dark = s_model.dark_theme;
+        const uint8_t keep_bl = s_model.brightness_pct;
+        if (s_has_backup) {
+            s_model = s_real_backup;
+        } else {
+            init_default_state_locked();
+        }
+        s_model.demo_mode = false;
+        s_model.dark_theme = keep_dark;
+        s_model.brightness_pct = keep_bl;
+        for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+            eval_node_locked(&s_model.nodes[i], now_ms);
+        }
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_set_dark_theme(bool dark)
+{
+    lock_model();
+    if (s_model.dark_theme != dark) {
+        s_model.dark_theme = dark;
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_set_brightness(uint8_t pct)
+{
+    lock_model();
+    if (s_model.brightness_pct != pct) {
+        s_model.brightness_pct = pct;
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+bool hmi_model_tick(uint32_t now_ms)
+{
+    bool recovered_gw = false;
+    lock_model();
+    if (s_model.demo_mode) {
+        if ((uint32_t)(now_ms - s_last_demo_ms) >= 2000U) {
+            s_last_demo_ms = now_ms;
+            s_demo_step++;
+            populate_demo_step_locked(now_ms);
+        }
+    } else {
+        bool changed = false;
+        for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+            const hmi_node_state_t prev = s_model.nodes[i].state;
+            eval_node_locked(&s_model.nodes[i], now_ms);
+            if (s_model.nodes[i].state != prev) {
+                changed = true;
+            }
+        }
+        const hmi_net_state_t prev_net = s_model.net.state;
+        const bool was_lost = s_gw_was_lost;
+        eval_net_and_buzzer_locked(now_ms);
+        if (was_lost && s_model.net.state != HMI_NET_GW_LOST) {
+            s_gw_was_lost = false;
+            recovered_gw = true;
+        }
+        if (s_model.net.state != prev_net || changed) {
+            s_model.revision++;
+        }
+    }
+    unlock_model();
+    return recovered_gw;
+}
+
+bool hmi_model_is_gw_connected(void)
+{
+    bool ok = false;
+    lock_model();
+    ok = s_model.net.gw_seen && (s_model.net.state != HMI_NET_GW_LOST);
+    unlock_model();
+    return ok;
+}
+
+const char *hmi_node_state_label(hmi_node_state_t st)
+{
+    switch (st) {
+    case HMI_NODE_STANDBY:    return "Dự phòng";
+    case HMI_NODE_WAIT:       return "Chờ tin";
+    case HMI_NODE_ONLINE:     return "An toàn";
+    case HMI_NODE_WARNING:    return "Gần ngưỡng";
+    case HMI_NODE_ALARM:      return "Cảnh báo";
+    case HMI_NODE_SENSOR_ERR: return "Lỗi CB";
+    case HMI_NODE_OFFLINE:    return "Mất sóng";
+    default:                  return "--";
+    }
+}
+
+const char *hmi_net_state_label(hmi_net_state_t st)
+{
+    switch (st) {
+    case HMI_NET_WIFI_OK:       return "Wi-Fi OK";
+    case HMI_NET_4G_OK:         return "4G OK";
+    case HMI_NET_CONNECTING:    return "Đang nối...";
+    case HMI_NET_MQTT_ERR:      return "Lỗi MQTT";
+    case HMI_NET_OFFLINE_LOCAL: return "Nội bộ";
+    case HMI_NET_GW_LOST:       return "Mất GW";
+    default:                    return "--";
+    }
+}
+
+const char *hmi_net_mode_label(hmi_net_mode_t mode)
+{
+    switch (mode) {
+    case HMI_NET_MODE_OFF:  return "Tắt";
+    case HMI_NET_MODE_WIFI: return "Wi-Fi";
+    case HMI_NET_MODE_4G:   return "4G";
+    case HMI_NET_MODE_AUTO: return "Tự động";
+    default:                return "--";
+    }
+}

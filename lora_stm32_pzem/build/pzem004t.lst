@@ -1,0 +1,1295 @@
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
+
+
+   1              		.cpu cortex-m3
+   2              		.arch armv7-m
+   3              		.fpu softvfp
+   4              		.eabi_attribute 20, 1
+   5              		.eabi_attribute 21, 1
+   6              		.eabi_attribute 23, 3
+   7              		.eabi_attribute 24, 1
+   8              		.eabi_attribute 25, 1
+   9              		.eabi_attribute 26, 1
+  10              		.eabi_attribute 30, 1
+  11              		.eabi_attribute 34, 1
+  12              		.eabi_attribute 18, 4
+  13              		.file	"pzem004t.c"
+  14              		.text
+  15              	.Ltext0:
+  16              		.cfi_sections	.debug_frame
+  17              		.file 1 "hardware/pzem/scr/pzem004t.c"
+  18              		.section	.text.calculateCRC,"ax",%progbits
+  19              		.align	1
+  20              		.syntax unified
+  21              		.thumb
+  22              		.thumb_func
+  24              	calculateCRC:
+  25              	.LVL0:
+  26              	.LFB65:
+   1:hardware/pzem/scr/pzem004t.c **** /* PZEM004T v3.0 Library Implementation for STM32 HAL */
+   2:hardware/pzem/scr/pzem004t.c **** #include "pzem004t.h"
+   3:hardware/pzem/scr/pzem004t.c **** #include <string.h>
+   4:hardware/pzem/scr/pzem004t.c **** 
+   5:hardware/pzem/scr/pzem004t.c **** #define RESPONSE_SIZE 25
+   6:hardware/pzem/scr/pzem004t.c **** #define READ_TIMEOUT 200  // Fast timeout (PZEM responds in ~30ms at 9600 baud)
+   7:hardware/pzem/scr/pzem004t.c **** #define PZEM_DEBUG 0      // Set to 1 to enable TX/RX frame debugging, 0 for max speed
+   8:hardware/pzem/scr/pzem004t.c **** 
+   9:hardware/pzem/scr/pzem004t.c **** // CRC16 Modbus calculation
+  10:hardware/pzem/scr/pzem004t.c **** static uint16_t calculateCRC(uint8_t *data, uint8_t len) {
+  27              		.loc 1 10 58 view -0
+  28              		.cfi_startproc
+  29              		@ args = 0, pretend = 0, frame = 0
+  30              		@ frame_needed = 0, uses_anonymous_args = 0
+  31              		.loc 1 10 58 is_stmt 0 view .LVU1
+  32 0000 00B5     		push	{lr}
+  33              	.LCFI0:
+  34              		.cfi_def_cfa_offset 4
+  35              		.cfi_offset 14, -4
+  36 0002 8646     		mov	lr, r0
+  11:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = 0xFFFF;
+  37              		.loc 1 11 5 is_stmt 1 view .LVU2
+  38              	.LVL1:
+  12:hardware/pzem/scr/pzem004t.c ****     for (uint8_t i = 0; i < len; i++) {
+  39              		.loc 1 12 5 view .LVU3
+  40              	.LBB2:
+  41              		.loc 1 12 10 view .LVU4
+  42              		.loc 1 12 18 is_stmt 0 view .LVU5
+  43 0004 4FF0000C 		mov	ip, #0
+  44              	.LBE2:
+  11:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = 0xFFFF;
+  45              		.loc 1 11 14 view .LVU6
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 2
+
+
+  46 0008 4FF6FF70 		movw	r0, #65535
+  47              	.LVL2:
+  48              	.LBB5:
+  49              		.loc 1 12 5 view .LVU7
+  50 000c 10E0     		b	.L2
+  51              	.LVL3:
+  52              	.L4:
+  53              	.LBB3:
+  13:hardware/pzem/scr/pzem004t.c ****         crc ^= (uint16_t)data[i];
+  14:hardware/pzem/scr/pzem004t.c ****         for (uint8_t j = 0; j < 8; j++) {
+  15:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+  16:hardware/pzem/scr/pzem004t.c ****                 crc >>= 1;
+  17:hardware/pzem/scr/pzem004t.c ****                 crc ^= 0xA001;
+  18:hardware/pzem/scr/pzem004t.c ****             } else {
+  19:hardware/pzem/scr/pzem004t.c ****                 crc >>= 1;
+  54              		.loc 1 19 17 is_stmt 1 view .LVU8
+  55              		.loc 1 19 21 is_stmt 0 view .LVU9
+  56 000e 4008     		lsrs	r0, r0, #1
+  57              	.LVL4:
+  58              	.L5:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+  59              		.loc 1 14 37 is_stmt 1 discriminator 2 view .LVU10
+  60 0010 0133     		adds	r3, r3, #1
+  61              	.LVL5:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+  62              		.loc 1 14 37 is_stmt 0 discriminator 2 view .LVU11
+  63 0012 DBB2     		uxtb	r3, r3
+  64              	.LVL6:
+  65              	.L3:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+  66              		.loc 1 14 31 is_stmt 1 discriminator 1 view .LVU12
+  67 0014 072B     		cmp	r3, #7
+  68 0016 07D8     		bhi	.L9
+  15:hardware/pzem/scr/pzem004t.c ****                 crc >>= 1;
+  69              		.loc 1 15 13 view .LVU13
+  15:hardware/pzem/scr/pzem004t.c ****                 crc >>= 1;
+  70              		.loc 1 15 16 is_stmt 0 view .LVU14
+  71 0018 10F0010F 		tst	r0, #1
+  72 001c F7D0     		beq	.L4
+  16:hardware/pzem/scr/pzem004t.c ****                 crc ^= 0xA001;
+  73              		.loc 1 16 17 is_stmt 1 view .LVU15
+  74              	.LVL7:
+  17:hardware/pzem/scr/pzem004t.c ****             } else {
+  75              		.loc 1 17 17 view .LVU16
+  17:hardware/pzem/scr/pzem004t.c ****             } else {
+  76              		.loc 1 17 21 is_stmt 0 view .LVU17
+  77 001e 4AF20102 		movw	r2, #40961
+  78 0022 82EA5000 		eor	r0, r2, r0, lsr #1
+  79              	.LVL8:
+  17:hardware/pzem/scr/pzem004t.c ****             } else {
+  80              		.loc 1 17 21 view .LVU18
+  81 0026 F3E7     		b	.L5
+  82              	.L9:
+  17:hardware/pzem/scr/pzem004t.c ****             } else {
+  83              		.loc 1 17 21 view .LVU19
+  84              	.LBE3:
+  12:hardware/pzem/scr/pzem004t.c ****         crc ^= (uint16_t)data[i];
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 3
+
+
+  85              		.loc 1 12 35 is_stmt 1 discriminator 2 view .LVU20
+  86 0028 0CF1010C 		add	ip, ip, #1
+  87              	.LVL9:
+  12:hardware/pzem/scr/pzem004t.c ****         crc ^= (uint16_t)data[i];
+  88              		.loc 1 12 35 is_stmt 0 discriminator 2 view .LVU21
+  89 002c 5FFA8CFC 		uxtb	ip, ip
+  90              	.LVL10:
+  91              	.L2:
+  12:hardware/pzem/scr/pzem004t.c ****         crc ^= (uint16_t)data[i];
+  92              		.loc 1 12 27 is_stmt 1 discriminator 1 view .LVU22
+  93 0030 8C45     		cmp	ip, r1
+  94 0032 04D2     		bcs	.L10
+  13:hardware/pzem/scr/pzem004t.c ****         for (uint8_t j = 0; j < 8; j++) {
+  95              		.loc 1 13 9 view .LVU23
+  13:hardware/pzem/scr/pzem004t.c ****         for (uint8_t j = 0; j < 8; j++) {
+  96              		.loc 1 13 30 is_stmt 0 view .LVU24
+  97 0034 1EF80C30 		ldrb	r3, [lr, ip]	@ zero_extendqisi2
+  13:hardware/pzem/scr/pzem004t.c ****         for (uint8_t j = 0; j < 8; j++) {
+  98              		.loc 1 13 13 view .LVU25
+  99 0038 5840     		eors	r0, r0, r3
+ 100              	.LVL11:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+ 101              		.loc 1 14 9 is_stmt 1 view .LVU26
+ 102              	.LBB4:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+ 103              		.loc 1 14 14 view .LVU27
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+ 104              		.loc 1 14 22 is_stmt 0 view .LVU28
+ 105 003a 0023     		movs	r3, #0
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+ 106              		.loc 1 14 9 view .LVU29
+ 107 003c EAE7     		b	.L3
+ 108              	.LVL12:
+ 109              	.L10:
+  14:hardware/pzem/scr/pzem004t.c ****             if (crc & 0x0001) {
+ 110              		.loc 1 14 9 view .LVU30
+ 111              	.LBE4:
+ 112              	.LBE5:
+  20:hardware/pzem/scr/pzem004t.c ****             }
+  21:hardware/pzem/scr/pzem004t.c ****         }
+  22:hardware/pzem/scr/pzem004t.c ****     }
+  23:hardware/pzem/scr/pzem004t.c ****     return crc;
+ 113              		.loc 1 23 5 is_stmt 1 view .LVU31
+  24:hardware/pzem/scr/pzem004t.c **** }
+ 114              		.loc 1 24 1 is_stmt 0 view .LVU32
+ 115 003e 5DF804FB 		ldr	pc, [sp], #4
+ 116              		.cfi_endproc
+ 117              	.LFE65:
+ 119              		.section	.text.sendReceive,"ax",%progbits
+ 120              		.align	1
+ 121              		.syntax unified
+ 122              		.thumb
+ 123              		.thumb_func
+ 125              	sendReceive:
+ 126              	.LVL13:
+ 127              	.LFB66:
+  25:hardware/pzem/scr/pzem004t.c **** 
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 4
+
+
+  26:hardware/pzem/scr/pzem004t.c **** // Send command and receive response using direct register polling
+  27:hardware/pzem/scr/pzem004t.c **** static bool sendReceive(PZEM_t *pzem, uint8_t *sendBuffer, uint8_t sendSize,
+  28:hardware/pzem/scr/pzem004t.c ****                         uint8_t *recvBuffer, uint8_t recvSize) {
+ 128              		.loc 1 28 64 is_stmt 1 view -0
+ 129              		.cfi_startproc
+ 130              		@ args = 4, pretend = 0, frame = 8
+ 131              		@ frame_needed = 0, uses_anonymous_args = 0
+ 132              		.loc 1 28 64 is_stmt 0 view .LVU34
+ 133 0000 2DE9F043 		push	{r4, r5, r6, r7, r8, r9, lr}
+ 134              	.LCFI1:
+ 135              		.cfi_def_cfa_offset 28
+ 136              		.cfi_offset 4, -28
+ 137              		.cfi_offset 5, -24
+ 138              		.cfi_offset 6, -20
+ 139              		.cfi_offset 7, -16
+ 140              		.cfi_offset 8, -12
+ 141              		.cfi_offset 9, -8
+ 142              		.cfi_offset 14, -4
+ 143 0004 83B0     		sub	sp, sp, #12
+ 144              	.LCFI2:
+ 145              		.cfi_def_cfa_offset 40
+ 146 0006 0546     		mov	r5, r0
+ 147 0008 1F46     		mov	r7, r3
+ 148 000a 9DF82860 		ldrb	r6, [sp, #40]	@ zero_extendqisi2
+  29:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  30:hardware/pzem/scr/pzem004t.c ****     extern int printf(const char *format, ...);
+  31:hardware/pzem/scr/pzem004t.c **** #endif
+  32:hardware/pzem/scr/pzem004t.c ****     
+  33:hardware/pzem/scr/pzem004t.c ****     // Clear UART error flags (ORE, NE, FE, PE) — if not cleared, RX can permanently stop
+  34:hardware/pzem/scr/pzem004t.c ****     if (pzem->huart->Instance->SR & (USART_SR_ORE | USART_SR_NE | USART_SR_FE | USART_SR_PE)) {
+ 149              		.loc 1 34 5 is_stmt 1 view .LVU35
+ 150              		.loc 1 34 13 is_stmt 0 view .LVU36
+ 151 000e 0068     		ldr	r0, [r0]
+ 152              	.LVL14:
+ 153              		.loc 1 34 20 view .LVU37
+ 154 0010 0368     		ldr	r3, [r0]
+ 155              	.LVL15:
+ 156              		.loc 1 34 30 view .LVU38
+ 157 0012 1C68     		ldr	r4, [r3]
+ 158              		.loc 1 34 8 view .LVU39
+ 159 0014 14F00F0F 		tst	r4, #15
+ 160 0018 11D0     		beq	.L13
+ 161              	.LBB6:
+  35:hardware/pzem/scr/pzem004t.c ****         volatile uint8_t dummy = pzem->huart->Instance->SR;
+ 162              		.loc 1 35 9 is_stmt 1 view .LVU40
+ 163              		.loc 1 35 55 is_stmt 0 view .LVU41
+ 164 001a 1C68     		ldr	r4, [r3]
+ 165              		.loc 1 35 26 view .LVU42
+ 166 001c E4B2     		uxtb	r4, r4
+ 167 001e 8DF80640 		strb	r4, [sp, #6]
+  36:hardware/pzem/scr/pzem004t.c ****         dummy = pzem->huart->Instance->DR;
+ 168              		.loc 1 36 9 is_stmt 1 view .LVU43
+ 169              		.loc 1 36 38 is_stmt 0 view .LVU44
+ 170 0022 5C68     		ldr	r4, [r3, #4]
+ 171              		.loc 1 36 15 view .LVU45
+ 172 0024 E4B2     		uxtb	r4, r4
+ 173 0026 8DF80640 		strb	r4, [sp, #6]
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 5
+
+
+  37:hardware/pzem/scr/pzem004t.c ****         (void)dummy;
+ 174              		.loc 1 37 9 is_stmt 1 view .LVU46
+ 175 002a 9DF80640 		ldrb	r4, [sp, #6]	@ zero_extendqisi2
+ 176 002e 06E0     		b	.L13
+ 177              	.L14:
+ 178              	.LBE6:
+ 179              	.LBB7:
+  38:hardware/pzem/scr/pzem004t.c ****     }
+  39:hardware/pzem/scr/pzem004t.c ****     
+  40:hardware/pzem/scr/pzem004t.c ****     // Clear RX buffer by reading any stale data
+  41:hardware/pzem/scr/pzem004t.c ****     while (pzem->huart->Instance->SR & USART_SR_RXNE) {
+  42:hardware/pzem/scr/pzem004t.c ****         volatile uint8_t dummy = pzem->huart->Instance->DR;
+ 180              		.loc 1 42 9 view .LVU47
+ 181              		.loc 1 42 55 is_stmt 0 view .LVU48
+ 182 0030 5C68     		ldr	r4, [r3, #4]
+ 183              		.loc 1 42 26 view .LVU49
+ 184 0032 5FFA84FC 		uxtb	ip, r4
+ 185 0036 8DF807C0 		strb	ip, [sp, #7]
+  43:hardware/pzem/scr/pzem004t.c ****         (void)dummy;
+ 186              		.loc 1 43 9 is_stmt 1 view .LVU50
+ 187 003a 9DF80740 		ldrb	r4, [sp, #7]	@ zero_extendqisi2
+ 188              	.L13:
+ 189              	.LBE7:
+  41:hardware/pzem/scr/pzem004t.c ****         volatile uint8_t dummy = pzem->huart->Instance->DR;
+ 190              		.loc 1 41 12 view .LVU51
+  41:hardware/pzem/scr/pzem004t.c ****         volatile uint8_t dummy = pzem->huart->Instance->DR;
+ 191              		.loc 1 41 33 is_stmt 0 view .LVU52
+ 192 003e 1C68     		ldr	r4, [r3]
+  41:hardware/pzem/scr/pzem004t.c ****         volatile uint8_t dummy = pzem->huart->Instance->DR;
+ 193              		.loc 1 41 12 view .LVU53
+ 194 0040 14F0200F 		tst	r4, #32
+ 195 0044 F4D1     		bne	.L14
+  44:hardware/pzem/scr/pzem004t.c ****     }
+  45:hardware/pzem/scr/pzem004t.c ****     
+  46:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  47:hardware/pzem/scr/pzem004t.c ****     // Show TX frame
+  48:hardware/pzem/scr/pzem004t.c ****     printf("TX: ");
+  49:hardware/pzem/scr/pzem004t.c ****     for(uint8_t i = 0; i < sendSize; i++) {
+  50:hardware/pzem/scr/pzem004t.c ****         printf("%02X ", sendBuffer[i]);
+  51:hardware/pzem/scr/pzem004t.c ****     }
+  52:hardware/pzem/scr/pzem004t.c ****     printf("\r\n");
+  53:hardware/pzem/scr/pzem004t.c **** #endif
+  54:hardware/pzem/scr/pzem004t.c ****     
+  55:hardware/pzem/scr/pzem004t.c ****     // Send command
+  56:hardware/pzem/scr/pzem004t.c ****     if (HAL_UART_Transmit(pzem->huart, sendBuffer, sendSize, pzem->timeout) != HAL_OK) {
+ 196              		.loc 1 56 5 is_stmt 1 view .LVU54
+ 197              		.loc 1 56 9 is_stmt 0 view .LVU55
+ 198 0046 AB68     		ldr	r3, [r5, #8]
+ 199 0048 FFF7FEFF 		bl	HAL_UART_Transmit
+ 200              	.LVL16:
+ 201              		.loc 1 56 8 discriminator 1 view .LVU56
+ 202 004c 0446     		mov	r4, r0
+ 203 004e 18B1     		cbz	r0, .L28
+  57:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  58:hardware/pzem/scr/pzem004t.c ****         printf("TX FAILED\r\n");
+  59:hardware/pzem/scr/pzem004t.c **** #endif
+  60:hardware/pzem/scr/pzem004t.c ****         return false;
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 6
+
+
+ 204              		.loc 1 60 16 view .LVU57
+ 205 0050 0020     		movs	r0, #0
+ 206              	.L15:
+  61:hardware/pzem/scr/pzem004t.c ****     }
+  62:hardware/pzem/scr/pzem004t.c ****     
+  63:hardware/pzem/scr/pzem004t.c ****     // Raw register polling receive (proven to work!)
+  64:hardware/pzem/scr/pzem004t.c ****     uint32_t startTime = HAL_GetTick();
+  65:hardware/pzem/scr/pzem004t.c ****     uint8_t bytesReceived = 0;
+  66:hardware/pzem/scr/pzem004t.c ****     uint32_t lastByteTime = startTime;
+  67:hardware/pzem/scr/pzem004t.c ****     
+  68:hardware/pzem/scr/pzem004t.c ****     while (bytesReceived < recvSize) {
+  69:hardware/pzem/scr/pzem004t.c ****         // Check if data ready
+  70:hardware/pzem/scr/pzem004t.c ****         if (pzem->huart->Instance->SR & USART_SR_RXNE) {
+  71:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+  72:hardware/pzem/scr/pzem004t.c ****             bytesReceived++;
+  73:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
+  74:hardware/pzem/scr/pzem004t.c ****         }
+  75:hardware/pzem/scr/pzem004t.c ****         
+  76:hardware/pzem/scr/pzem004t.c ****         // Timeout: either total time exceeded or no new byte for 50ms
+  77:hardware/pzem/scr/pzem004t.c ****         if ((HAL_GetTick() - startTime) > pzem->timeout || 
+  78:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+  79:hardware/pzem/scr/pzem004t.c ****             break;
+  80:hardware/pzem/scr/pzem004t.c ****         }
+  81:hardware/pzem/scr/pzem004t.c ****     }
+  82:hardware/pzem/scr/pzem004t.c ****     
+  83:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  84:hardware/pzem/scr/pzem004t.c ****     // Show RX frame
+  85:hardware/pzem/scr/pzem004t.c ****     printf("RX: ");
+  86:hardware/pzem/scr/pzem004t.c **** #endif
+  87:hardware/pzem/scr/pzem004t.c ****     if (bytesReceived == 0) {
+  88:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  89:hardware/pzem/scr/pzem004t.c ****         printf("FAILED (no data)\r\n");
+  90:hardware/pzem/scr/pzem004t.c **** #endif
+  91:hardware/pzem/scr/pzem004t.c ****         return false;
+  92:hardware/pzem/scr/pzem004t.c ****     }
+  93:hardware/pzem/scr/pzem004t.c ****     
+  94:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+  95:hardware/pzem/scr/pzem004t.c ****     for(uint8_t i = 0; i < bytesReceived; i++) {
+  96:hardware/pzem/scr/pzem004t.c ****         printf("%02X ", recvBuffer[i]);
+  97:hardware/pzem/scr/pzem004t.c ****     }
+  98:hardware/pzem/scr/pzem004t.c ****     printf("\r\n");
+  99:hardware/pzem/scr/pzem004t.c **** #endif
+ 100:hardware/pzem/scr/pzem004t.c ****     
+ 101:hardware/pzem/scr/pzem004t.c ****     // Check for Modbus error response (function code has bit 7 set, e.g., 0x84)
+ 102:hardware/pzem/scr/pzem004t.c ****     if (bytesReceived >= 5 && (recvBuffer[1] & 0x80)) {
+ 103:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 104:hardware/pzem/scr/pzem004t.c ****         printf("MODBUS ERROR: func=0x%02X code=0x%02X\r\n", recvBuffer[1], recvBuffer[2]);
+ 105:hardware/pzem/scr/pzem004t.c **** #endif
+ 106:hardware/pzem/scr/pzem004t.c ****         return false;
+ 107:hardware/pzem/scr/pzem004t.c ****     }
+ 108:hardware/pzem/scr/pzem004t.c ****     
+ 109:hardware/pzem/scr/pzem004t.c ****     if (bytesReceived < recvSize) {
+ 110:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 111:hardware/pzem/scr/pzem004t.c ****         printf("PARTIAL (%d/%d bytes)\r\n", bytesReceived, recvSize);
+ 112:hardware/pzem/scr/pzem004t.c **** #endif
+ 113:hardware/pzem/scr/pzem004t.c ****         return false;
+ 114:hardware/pzem/scr/pzem004t.c ****     }
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 7
+
+
+ 115:hardware/pzem/scr/pzem004t.c ****     
+ 116:hardware/pzem/scr/pzem004t.c ****     // Verify CRC
+ 117:hardware/pzem/scr/pzem004t.c ****     uint16_t receivedCRC = (recvBuffer[recvSize - 1] << 8) | recvBuffer[recvSize - 2];
+ 118:hardware/pzem/scr/pzem004t.c ****     uint16_t calculatedCRC = calculateCRC(recvBuffer, recvSize - 2);
+ 119:hardware/pzem/scr/pzem004t.c ****     
+ 120:hardware/pzem/scr/pzem004t.c ****     if (receivedCRC != calculatedCRC) {
+ 121:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 122:hardware/pzem/scr/pzem004t.c ****         printf("CRC ERROR: Got %04X, Expected %04X\r\n", receivedCRC, calculatedCRC);
+ 123:hardware/pzem/scr/pzem004t.c **** #endif
+ 124:hardware/pzem/scr/pzem004t.c ****         return false;
+ 125:hardware/pzem/scr/pzem004t.c ****     }
+ 126:hardware/pzem/scr/pzem004t.c ****     
+ 127:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 128:hardware/pzem/scr/pzem004t.c ****     printf("CRC OK\r\n");
+ 129:hardware/pzem/scr/pzem004t.c **** #endif
+ 130:hardware/pzem/scr/pzem004t.c ****     return true;
+ 131:hardware/pzem/scr/pzem004t.c **** }
+ 207              		.loc 1 131 1 view .LVU58
+ 208 0052 03B0     		add	sp, sp, #12
+ 209              	.LCFI3:
+ 210              		.cfi_remember_state
+ 211              		.cfi_def_cfa_offset 28
+ 212              		@ sp needed
+ 213 0054 BDE8F083 		pop	{r4, r5, r6, r7, r8, r9, pc}
+ 214              	.LVL17:
+ 215              	.L28:
+ 216              	.LCFI4:
+ 217              		.cfi_restore_state
+  64:hardware/pzem/scr/pzem004t.c ****     uint8_t bytesReceived = 0;
+ 218              		.loc 1 64 5 is_stmt 1 view .LVU59
+  64:hardware/pzem/scr/pzem004t.c ****     uint8_t bytesReceived = 0;
+ 219              		.loc 1 64 26 is_stmt 0 view .LVU60
+ 220 0058 FFF7FEFF 		bl	HAL_GetTick
+ 221              	.LVL18:
+ 222 005c 8146     		mov	r9, r0
+ 223              	.LVL19:
+  65:hardware/pzem/scr/pzem004t.c ****     uint32_t lastByteTime = startTime;
+ 224              		.loc 1 65 5 is_stmt 1 view .LVU61
+  66:hardware/pzem/scr/pzem004t.c ****     
+ 225              		.loc 1 66 5 view .LVU62
+  68:hardware/pzem/scr/pzem004t.c ****         // Check if data ready
+ 226              		.loc 1 68 5 view .LVU63
+  66:hardware/pzem/scr/pzem004t.c ****     
+ 227              		.loc 1 66 14 is_stmt 0 view .LVU64
+ 228 005e 8046     		mov	r8, r0
+ 229              	.LVL20:
+ 230              	.L16:
+  68:hardware/pzem/scr/pzem004t.c ****         // Check if data ready
+ 231              		.loc 1 68 26 is_stmt 1 view .LVU65
+ 232 0060 B442     		cmp	r4, r6
+ 233 0062 14D2     		bcs	.L18
+  70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+ 234              		.loc 1 70 9 view .LVU66
+  70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+ 235              		.loc 1 70 17 is_stmt 0 view .LVU67
+ 236 0064 2B68     		ldr	r3, [r5]
+  70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 8
+
+
+ 237              		.loc 1 70 24 view .LVU68
+ 238 0066 1B68     		ldr	r3, [r3]
+  70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+ 239              		.loc 1 70 34 view .LVU69
+ 240 0068 1A68     		ldr	r2, [r3]
+  70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
+ 241              		.loc 1 70 12 view .LVU70
+ 242 006a 12F0200F 		tst	r2, #32
+ 243 006e 27D1     		bne	.L29
+ 244              	.L17:
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 245              		.loc 1 77 9 is_stmt 1 view .LVU71
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 246              		.loc 1 77 14 is_stmt 0 view .LVU72
+ 247 0070 FFF7FEFF 		bl	HAL_GetTick
+ 248              	.LVL21:
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 249              		.loc 1 77 28 discriminator 1 view .LVU73
+ 250 0074 A0EB0902 		sub	r2, r0, r9
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 251              		.loc 1 77 47 discriminator 1 view .LVU74
+ 252 0078 AB68     		ldr	r3, [r5, #8]
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 253              		.loc 1 77 12 discriminator 1 view .LVU75
+ 254 007a 9A42     		cmp	r2, r3
+ 255 007c 07D8     		bhi	.L18
+  77:hardware/pzem/scr/pzem004t.c ****             (bytesReceived > 0 && (HAL_GetTick() - lastByteTime) > 50)) {
+ 256              		.loc 1 77 57 discriminator 1 view .LVU76
+ 257 007e 002C     		cmp	r4, #0
+ 258 0080 EED0     		beq	.L16
+  78:hardware/pzem/scr/pzem004t.c ****             break;
+ 259              		.loc 1 78 36 view .LVU77
+ 260 0082 FFF7FEFF 		bl	HAL_GetTick
+ 261              	.LVL22:
+  78:hardware/pzem/scr/pzem004t.c ****             break;
+ 262              		.loc 1 78 50 discriminator 1 view .LVU78
+ 263 0086 A0EB0800 		sub	r0, r0, r8
+  78:hardware/pzem/scr/pzem004t.c ****             break;
+ 264              		.loc 1 78 32 discriminator 1 view .LVU79
+ 265 008a 3228     		cmp	r0, #50
+ 266 008c E8D9     		bls	.L16
+ 267              	.L18:
+  87:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 268              		.loc 1 87 5 is_stmt 1 view .LVU80
+  87:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 269              		.loc 1 87 8 is_stmt 0 view .LVU81
+ 270 008e FCB1     		cbz	r4, .L23
+ 102:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 271              		.loc 1 102 5 is_stmt 1 view .LVU82
+ 102:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 272              		.loc 1 102 8 is_stmt 0 view .LVU83
+ 273 0090 042C     		cmp	r4, #4
+ 274 0092 03D9     		bls	.L21
+ 102:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 275              		.loc 1 102 28 discriminator 1 view .LVU84
+ 276 0094 97F90130 		ldrsb	r3, [r7, #1]
+ 277 0098 002B     		cmp	r3, #0
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 9
+
+
+ 278 009a 1BDB     		blt	.L24
+ 279              	.L21:
+ 109:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 280              		.loc 1 109 5 is_stmt 1 view .LVU85
+ 109:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 281              		.loc 1 109 8 is_stmt 0 view .LVU86
+ 282 009c B442     		cmp	r4, r6
+ 283 009e 1BD3     		bcc	.L25
+ 117:hardware/pzem/scr/pzem004t.c ****     uint16_t calculatedCRC = calculateCRC(recvBuffer, recvSize - 2);
+ 284              		.loc 1 117 5 is_stmt 1 view .LVU87
+ 117:hardware/pzem/scr/pzem004t.c ****     uint16_t calculatedCRC = calculateCRC(recvBuffer, recvSize - 2);
+ 285              		.loc 1 117 39 is_stmt 0 view .LVU88
+ 286 00a0 BB19     		adds	r3, r7, r6
+ 287 00a2 13F8012C 		ldrb	r2, [r3, #-1]	@ zero_extendqisi2
+ 117:hardware/pzem/scr/pzem004t.c ****     uint16_t calculatedCRC = calculateCRC(recvBuffer, recvSize - 2);
+ 288              		.loc 1 117 72 view .LVU89
+ 289 00a6 13F8024C 		ldrb	r4, [r3, #-2]	@ zero_extendqisi2
+ 290              	.LVL23:
+ 117:hardware/pzem/scr/pzem004t.c ****     uint16_t calculatedCRC = calculateCRC(recvBuffer, recvSize - 2);
+ 291              		.loc 1 117 14 view .LVU90
+ 292 00aa 44EA0224 		orr	r4, r4, r2, lsl #8
+ 293              	.LVL24:
+ 118:hardware/pzem/scr/pzem004t.c ****     
+ 294              		.loc 1 118 5 is_stmt 1 view .LVU91
+ 118:hardware/pzem/scr/pzem004t.c ****     
+ 295              		.loc 1 118 30 is_stmt 0 view .LVU92
+ 296 00ae B11E     		subs	r1, r6, #2
+ 297 00b0 C9B2     		uxtb	r1, r1
+ 298 00b2 3846     		mov	r0, r7
+ 299 00b4 FFF7FEFF 		bl	calculateCRC
+ 300              	.LVL25:
+ 120:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 301              		.loc 1 120 5 is_stmt 1 view .LVU93
+ 120:hardware/pzem/scr/pzem004t.c **** #if PZEM_DEBUG
+ 302              		.loc 1 120 8 is_stmt 0 view .LVU94
+ 303 00b8 8442     		cmp	r4, r0
+ 304 00ba 0FD1     		bne	.L26
+ 130:hardware/pzem/scr/pzem004t.c **** }
+ 305              		.loc 1 130 12 view .LVU95
+ 306 00bc 0120     		movs	r0, #1
+ 307              	.LVL26:
+ 130:hardware/pzem/scr/pzem004t.c **** }
+ 308              		.loc 1 130 12 view .LVU96
+ 309 00be C8E7     		b	.L15
+ 310              	.LVL27:
+ 311              	.L29:
+  71:hardware/pzem/scr/pzem004t.c ****             bytesReceived++;
+ 312              		.loc 1 71 13 is_stmt 1 view .LVU97
+  71:hardware/pzem/scr/pzem004t.c ****             bytesReceived++;
+ 313              		.loc 1 71 62 is_stmt 0 view .LVU98
+ 314 00c0 5B68     		ldr	r3, [r3, #4]
+  71:hardware/pzem/scr/pzem004t.c ****             bytesReceived++;
+ 315              		.loc 1 71 39 view .LVU99
+ 316 00c2 3B55     		strb	r3, [r7, r4]
+  72:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
+ 317              		.loc 1 72 13 is_stmt 1 view .LVU100
+  72:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 10
+
+
+ 318              		.loc 1 72 26 is_stmt 0 view .LVU101
+ 319 00c4 0134     		adds	r4, r4, #1
+ 320              	.LVL28:
+  72:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
+ 321              		.loc 1 72 26 view .LVU102
+ 322 00c6 E4B2     		uxtb	r4, r4
+ 323              	.LVL29:
+  73:hardware/pzem/scr/pzem004t.c ****         }
+ 324              		.loc 1 73 13 is_stmt 1 view .LVU103
+  73:hardware/pzem/scr/pzem004t.c ****         }
+ 325              		.loc 1 73 28 is_stmt 0 view .LVU104
+ 326 00c8 FFF7FEFF 		bl	HAL_GetTick
+ 327              	.LVL30:
+ 328 00cc 8046     		mov	r8, r0
+ 329              	.LVL31:
+  73:hardware/pzem/scr/pzem004t.c ****         }
+ 330              		.loc 1 73 28 view .LVU105
+ 331 00ce CFE7     		b	.L17
+ 332              	.LVL32:
+ 333              	.L23:
+  91:hardware/pzem/scr/pzem004t.c ****     }
+ 334              		.loc 1 91 16 view .LVU106
+ 335 00d0 0020     		movs	r0, #0
+ 336 00d2 BEE7     		b	.L15
+ 337              	.L24:
+ 106:hardware/pzem/scr/pzem004t.c ****     }
+ 338              		.loc 1 106 16 view .LVU107
+ 339 00d4 0020     		movs	r0, #0
+ 340 00d6 BCE7     		b	.L15
+ 341              	.L25:
+ 113:hardware/pzem/scr/pzem004t.c ****     }
+ 342              		.loc 1 113 16 view .LVU108
+ 343 00d8 0020     		movs	r0, #0
+ 344 00da BAE7     		b	.L15
+ 345              	.LVL33:
+ 346              	.L26:
+ 124:hardware/pzem/scr/pzem004t.c ****     }
+ 347              		.loc 1 124 16 view .LVU109
+ 348 00dc 0020     		movs	r0, #0
+ 349              	.LVL34:
+ 124:hardware/pzem/scr/pzem004t.c ****     }
+ 350              		.loc 1 124 16 view .LVU110
+ 351 00de B8E7     		b	.L15
+ 352              		.cfi_endproc
+ 353              	.LFE66:
+ 355              		.section	.text.readRegisters,"ax",%progbits
+ 356              		.align	1
+ 357              		.syntax unified
+ 358              		.thumb
+ 359              		.thumb_func
+ 361              	readRegisters:
+ 362              	.LVL35:
+ 363              	.LFB68:
+ 132:hardware/pzem/scr/pzem004t.c **** 
+ 133:hardware/pzem/scr/pzem004t.c **** // Initialize PZEM structure
+ 134:hardware/pzem/scr/pzem004t.c **** void PZEM_Init(PZEM_t *pzem, UART_HandleTypeDef *huart, uint8_t addr) {
+ 135:hardware/pzem/scr/pzem004t.c ****     pzem->huart = huart;
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 11
+
+
+ 136:hardware/pzem/scr/pzem004t.c ****     pzem->addr = addr;
+ 137:hardware/pzem/scr/pzem004t.c ****     pzem->timeout = READ_TIMEOUT;
+ 138:hardware/pzem/scr/pzem004t.c ****     memset(pzem->lastResponse, 0, sizeof(pzem->lastResponse));
+ 139:hardware/pzem/scr/pzem004t.c **** }
+ 140:hardware/pzem/scr/pzem004t.c **** 
+ 141:hardware/pzem/scr/pzem004t.c **** // Read all registers at once
+ 142:hardware/pzem/scr/pzem004t.c **** static bool readRegisters(PZEM_t *pzem, uint8_t *response) {
+ 364              		.loc 1 142 60 is_stmt 1 view -0
+ 365              		.cfi_startproc
+ 366              		@ args = 0, pretend = 0, frame = 8
+ 367              		@ frame_needed = 0, uses_anonymous_args = 0
+ 368              		.loc 1 142 60 is_stmt 0 view .LVU112
+ 369 0000 30B5     		push	{r4, r5, lr}
+ 370              	.LCFI5:
+ 371              		.cfi_def_cfa_offset 12
+ 372              		.cfi_offset 4, -12
+ 373              		.cfi_offset 5, -8
+ 374              		.cfi_offset 14, -4
+ 375 0002 85B0     		sub	sp, sp, #20
+ 376              	.LCFI6:
+ 377              		.cfi_def_cfa_offset 32
+ 378 0004 0446     		mov	r4, r0
+ 379 0006 0D46     		mov	r5, r1
+ 143:hardware/pzem/scr/pzem004t.c ****     uint8_t command[8];
+ 380              		.loc 1 143 5 is_stmt 1 view .LVU113
+ 144:hardware/pzem/scr/pzem004t.c ****     command[0] = pzem->addr;         // Device address
+ 381              		.loc 1 144 5 view .LVU114
+ 382              		.loc 1 144 22 is_stmt 0 view .LVU115
+ 383 0008 0379     		ldrb	r3, [r0, #4]	@ zero_extendqisi2
+ 384              		.loc 1 144 16 view .LVU116
+ 385 000a 8DF80830 		strb	r3, [sp, #8]
+ 145:hardware/pzem/scr/pzem004t.c ****     command[1] = PZEM_READ_COMMAND;  // Read command
+ 386              		.loc 1 145 5 is_stmt 1 view .LVU117
+ 387              		.loc 1 145 16 is_stmt 0 view .LVU118
+ 388 000e 0423     		movs	r3, #4
+ 389 0010 8DF80930 		strb	r3, [sp, #9]
+ 146:hardware/pzem/scr/pzem004t.c ****     command[2] = 0x00;               // Start register high byte
+ 390              		.loc 1 146 5 is_stmt 1 view .LVU119
+ 391              		.loc 1 146 16 is_stmt 0 view .LVU120
+ 392 0014 0023     		movs	r3, #0
+ 393 0016 8DF80A30 		strb	r3, [sp, #10]
+ 147:hardware/pzem/scr/pzem004t.c ****     command[3] = 0x00;               // Start register low byte
+ 394              		.loc 1 147 5 is_stmt 1 view .LVU121
+ 395              		.loc 1 147 16 is_stmt 0 view .LVU122
+ 396 001a 8DF80B30 		strb	r3, [sp, #11]
+ 148:hardware/pzem/scr/pzem004t.c ****     command[4] = 0x00;               // Number of registers high byte
+ 397              		.loc 1 148 5 is_stmt 1 view .LVU123
+ 398              		.loc 1 148 16 is_stmt 0 view .LVU124
+ 399 001e 8DF80C30 		strb	r3, [sp, #12]
+ 149:hardware/pzem/scr/pzem004t.c ****     command[5] = 0x0A;               // Number of registers low byte (10 registers)
+ 400              		.loc 1 149 5 is_stmt 1 view .LVU125
+ 401              		.loc 1 149 16 is_stmt 0 view .LVU126
+ 402 0022 0A23     		movs	r3, #10
+ 403 0024 8DF80D30 		strb	r3, [sp, #13]
+ 150:hardware/pzem/scr/pzem004t.c ****     
+ 151:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = calculateCRC(command, 6);
+ 404              		.loc 1 151 5 is_stmt 1 view .LVU127
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 12
+
+
+ 405              		.loc 1 151 20 is_stmt 0 view .LVU128
+ 406 0028 0621     		movs	r1, #6
+ 407              	.LVL36:
+ 408              		.loc 1 151 20 view .LVU129
+ 409 002a 02A8     		add	r0, sp, #8
+ 410              	.LVL37:
+ 411              		.loc 1 151 20 view .LVU130
+ 412 002c FFF7FEFF 		bl	calculateCRC
+ 413              	.LVL38:
+ 152:hardware/pzem/scr/pzem004t.c ****     command[6] = crc & 0xFF;         // CRC low byte
+ 414              		.loc 1 152 5 is_stmt 1 view .LVU131
+ 415              		.loc 1 152 16 is_stmt 0 view .LVU132
+ 416 0030 8DF80E00 		strb	r0, [sp, #14]
+ 153:hardware/pzem/scr/pzem004t.c ****     command[7] = (crc >> 8) & 0xFF;  // CRC high byte
+ 417              		.loc 1 153 5 is_stmt 1 view .LVU133
+ 418              		.loc 1 153 16 is_stmt 0 view .LVU134
+ 419 0034 020A     		lsrs	r2, r0, #8
+ 420 0036 8DF80F20 		strb	r2, [sp, #15]
+ 154:hardware/pzem/scr/pzem004t.c ****     
+ 155:hardware/pzem/scr/pzem004t.c ****     return sendReceive(pzem, command, 8, response, RESPONSE_SIZE);
+ 421              		.loc 1 155 5 is_stmt 1 view .LVU135
+ 422              		.loc 1 155 12 is_stmt 0 view .LVU136
+ 423 003a 1923     		movs	r3, #25
+ 424 003c 0093     		str	r3, [sp]
+ 425 003e 2B46     		mov	r3, r5
+ 426 0040 0822     		movs	r2, #8
+ 427 0042 0DEB0201 		add	r1, sp, r2
+ 428 0046 2046     		mov	r0, r4
+ 429              	.LVL39:
+ 430              		.loc 1 155 12 view .LVU137
+ 431 0048 FFF7FEFF 		bl	sendReceive
+ 432              	.LVL40:
+ 156:hardware/pzem/scr/pzem004t.c **** }
+ 433              		.loc 1 156 1 view .LVU138
+ 434 004c 05B0     		add	sp, sp, #20
+ 435              	.LCFI7:
+ 436              		.cfi_def_cfa_offset 12
+ 437              		@ sp needed
+ 438 004e 30BD     		pop	{r4, r5, pc}
+ 439              		.loc 1 156 1 view .LVU139
+ 440              		.cfi_endproc
+ 441              	.LFE68:
+ 443              		.section	.text.PZEM_Init,"ax",%progbits
+ 444              		.align	1
+ 445              		.global	PZEM_Init
+ 446              		.syntax unified
+ 447              		.thumb
+ 448              		.thumb_func
+ 450              	PZEM_Init:
+ 451              	.LVL41:
+ 452              	.LFB67:
+ 134:hardware/pzem/scr/pzem004t.c ****     pzem->huart = huart;
+ 453              		.loc 1 134 71 is_stmt 1 view -0
+ 454              		.cfi_startproc
+ 455              		@ args = 0, pretend = 0, frame = 0
+ 456              		@ frame_needed = 0, uses_anonymous_args = 0
+ 457              		@ link register save eliminated.
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 13
+
+
+ 135:hardware/pzem/scr/pzem004t.c ****     pzem->addr = addr;
+ 458              		.loc 1 135 5 view .LVU141
+ 135:hardware/pzem/scr/pzem004t.c ****     pzem->addr = addr;
+ 459              		.loc 1 135 17 is_stmt 0 view .LVU142
+ 460 0000 0160     		str	r1, [r0]
+ 136:hardware/pzem/scr/pzem004t.c ****     pzem->timeout = READ_TIMEOUT;
+ 461              		.loc 1 136 5 is_stmt 1 view .LVU143
+ 136:hardware/pzem/scr/pzem004t.c ****     pzem->timeout = READ_TIMEOUT;
+ 462              		.loc 1 136 16 is_stmt 0 view .LVU144
+ 463 0002 0271     		strb	r2, [r0, #4]
+ 137:hardware/pzem/scr/pzem004t.c ****     memset(pzem->lastResponse, 0, sizeof(pzem->lastResponse));
+ 464              		.loc 1 137 5 is_stmt 1 view .LVU145
+ 137:hardware/pzem/scr/pzem004t.c ****     memset(pzem->lastResponse, 0, sizeof(pzem->lastResponse));
+ 465              		.loc 1 137 19 is_stmt 0 view .LVU146
+ 466 0004 C823     		movs	r3, #200
+ 467 0006 8360     		str	r3, [r0, #8]
+ 138:hardware/pzem/scr/pzem004t.c **** }
+ 468              		.loc 1 138 5 is_stmt 1 view .LVU147
+ 469 0008 0023     		movs	r3, #0
+ 470 000a C360     		str	r3, [r0, #12]	@ unaligned
+ 471 000c 0361     		str	r3, [r0, #16]	@ unaligned
+ 472 000e 4361     		str	r3, [r0, #20]	@ unaligned
+ 473 0010 8361     		str	r3, [r0, #24]	@ unaligned
+ 474 0012 C361     		str	r3, [r0, #28]	@ unaligned
+ 475 0014 0362     		str	r3, [r0, #32]	@ unaligned
+ 476 0016 80F82430 		strb	r3, [r0, #36]
+ 139:hardware/pzem/scr/pzem004t.c **** 
+ 477              		.loc 1 139 1 is_stmt 0 view .LVU148
+ 478 001a 7047     		bx	lr
+ 479              		.cfi_endproc
+ 480              	.LFE67:
+ 482              		.section	.text.PZEM_ReadAll,"ax",%progbits
+ 483              		.align	1
+ 484              		.global	PZEM_ReadAll
+ 485              		.syntax unified
+ 486              		.thumb
+ 487              		.thumb_func
+ 489              	PZEM_ReadAll:
+ 490              	.LVL42:
+ 491              	.LFB69:
+ 157:hardware/pzem/scr/pzem004t.c **** 
+ 158:hardware/pzem/scr/pzem004t.c **** // Read all values at once and cache them
+ 159:hardware/pzem/scr/pzem004t.c **** bool PZEM_ReadAll(PZEM_t *pzem) {
+ 492              		.loc 1 159 33 is_stmt 1 view -0
+ 493              		.cfi_startproc
+ 494              		@ args = 0, pretend = 0, frame = 0
+ 495              		@ frame_needed = 0, uses_anonymous_args = 0
+ 496              		.loc 1 159 33 is_stmt 0 view .LVU150
+ 497 0000 08B5     		push	{r3, lr}
+ 498              	.LCFI8:
+ 499              		.cfi_def_cfa_offset 8
+ 500              		.cfi_offset 3, -8
+ 501              		.cfi_offset 14, -4
+ 160:hardware/pzem/scr/pzem004t.c ****     return readRegisters(pzem, pzem->lastResponse);
+ 502              		.loc 1 160 5 is_stmt 1 view .LVU151
+ 503              		.loc 1 160 12 is_stmt 0 view .LVU152
+ 504 0002 00F10C01 		add	r1, r0, #12
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 14
+
+
+ 505 0006 FFF7FEFF 		bl	readRegisters
+ 506              	.LVL43:
+ 161:hardware/pzem/scr/pzem004t.c **** }
+ 507              		.loc 1 161 1 view .LVU153
+ 508 000a 08BD     		pop	{r3, pc}
+ 509              		.cfi_endproc
+ 510              	.LFE69:
+ 512              		.global	__aeabi_ui2f
+ 513              		.global	__aeabi_fdiv
+ 514              		.section	.text.PZEM_Voltage,"ax",%progbits
+ 515              		.align	1
+ 516              		.global	PZEM_Voltage
+ 517              		.syntax unified
+ 518              		.thumb
+ 519              		.thumb_func
+ 521              	PZEM_Voltage:
+ 522              	.LVL44:
+ 523              	.LFB70:
+ 162:hardware/pzem/scr/pzem004t.c **** 
+ 163:hardware/pzem/scr/pzem004t.c **** // Get voltage from cached data
+ 164:hardware/pzem/scr/pzem004t.c **** float PZEM_Voltage(PZEM_t *pzem) {
+ 524              		.loc 1 164 34 is_stmt 1 view -0
+ 525              		.cfi_startproc
+ 526              		@ args = 0, pretend = 0, frame = 0
+ 527              		@ frame_needed = 0, uses_anonymous_args = 0
+ 528              		.loc 1 164 34 is_stmt 0 view .LVU155
+ 529 0000 08B5     		push	{r3, lr}
+ 530              	.LCFI9:
+ 531              		.cfi_def_cfa_offset 8
+ 532              		.cfi_offset 3, -8
+ 533              		.cfi_offset 14, -4
+ 165:hardware/pzem/scr/pzem004t.c ****     uint32_t value = (pzem->lastResponse[3] << 8) | pzem->lastResponse[4];
+ 534              		.loc 1 165 5 is_stmt 1 view .LVU156
+ 535              		.loc 1 165 41 is_stmt 0 view .LVU157
+ 536 0002 C27B     		ldrb	r2, [r0, #15]	@ zero_extendqisi2
+ 537              		.loc 1 165 71 view .LVU158
+ 538 0004 007C     		ldrb	r0, [r0, #16]	@ zero_extendqisi2
+ 539              	.LVL45:
+ 166:hardware/pzem/scr/pzem004t.c ****     return value / 10.0f;
+ 540              		.loc 1 166 5 is_stmt 1 view .LVU159
+ 541              		.loc 1 166 18 is_stmt 0 view .LVU160
+ 542 0006 40EA0220 		orr	r0, r0, r2, lsl #8
+ 543              	.LVL46:
+ 544              		.loc 1 166 18 view .LVU161
+ 545 000a FFF7FEFF 		bl	__aeabi_ui2f
+ 546              	.LVL47:
+ 547              		.loc 1 166 18 view .LVU162
+ 548 000e 0249     		ldr	r1, .L37
+ 549 0010 FFF7FEFF 		bl	__aeabi_fdiv
+ 550              	.LVL48:
+ 167:hardware/pzem/scr/pzem004t.c **** }
+ 551              		.loc 1 167 1 view .LVU163
+ 552 0014 08BD     		pop	{r3, pc}
+ 553              	.L38:
+ 554 0016 00BF     		.align	2
+ 555              	.L37:
+ 556 0018 00002041 		.word	1092616192
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 15
+
+
+ 557              		.cfi_endproc
+ 558              	.LFE70:
+ 560              		.section	.text.PZEM_Current,"ax",%progbits
+ 561              		.align	1
+ 562              		.global	PZEM_Current
+ 563              		.syntax unified
+ 564              		.thumb
+ 565              		.thumb_func
+ 567              	PZEM_Current:
+ 568              	.LVL49:
+ 569              	.LFB71:
+ 168:hardware/pzem/scr/pzem004t.c **** 
+ 169:hardware/pzem/scr/pzem004t.c **** // Get current from cached data
+ 170:hardware/pzem/scr/pzem004t.c **** float PZEM_Current(PZEM_t *pzem) {
+ 570              		.loc 1 170 34 is_stmt 1 view -0
+ 571              		.cfi_startproc
+ 572              		@ args = 0, pretend = 0, frame = 0
+ 573              		@ frame_needed = 0, uses_anonymous_args = 0
+ 574              		.loc 1 170 34 is_stmt 0 view .LVU165
+ 575 0000 08B5     		push	{r3, lr}
+ 576              	.LCFI10:
+ 577              		.cfi_def_cfa_offset 8
+ 578              		.cfi_offset 3, -8
+ 579              		.cfi_offset 14, -4
+ 171:hardware/pzem/scr/pzem004t.c ****     // Current uses 2 registers: LOW word first, HIGH word second
+ 172:hardware/pzem/scr/pzem004t.c ****     uint16_t low_word = (pzem->lastResponse[5] << 8) | pzem->lastResponse[6];
+ 580              		.loc 1 172 5 is_stmt 1 view .LVU166
+ 581              		.loc 1 172 44 is_stmt 0 view .LVU167
+ 582 0002 427C     		ldrb	r2, [r0, #17]	@ zero_extendqisi2
+ 583              		.loc 1 172 74 view .LVU168
+ 584 0004 837C     		ldrb	r3, [r0, #18]	@ zero_extendqisi2
+ 585              		.loc 1 172 14 view .LVU169
+ 586 0006 43EA0223 		orr	r3, r3, r2, lsl #8
+ 587              	.LVL50:
+ 173:hardware/pzem/scr/pzem004t.c ****     uint16_t high_word = (pzem->lastResponse[7] << 8) | pzem->lastResponse[8];
+ 588              		.loc 1 173 5 is_stmt 1 view .LVU170
+ 589              		.loc 1 173 45 is_stmt 0 view .LVU171
+ 590 000a C27C     		ldrb	r2, [r0, #19]	@ zero_extendqisi2
+ 591              		.loc 1 173 75 view .LVU172
+ 592 000c 007D     		ldrb	r0, [r0, #20]	@ zero_extendqisi2
+ 593              	.LVL51:
+ 594              		.loc 1 173 14 view .LVU173
+ 595 000e 40EA0220 		orr	r0, r0, r2, lsl #8
+ 596              	.LVL52:
+ 174:hardware/pzem/scr/pzem004t.c ****     uint32_t value = ((uint32_t)high_word << 16) | low_word;
+ 597              		.loc 1 174 5 is_stmt 1 view .LVU174
+ 175:hardware/pzem/scr/pzem004t.c ****     return value / 1000.0f;
+ 598              		.loc 1 175 5 view .LVU175
+ 599              		.loc 1 175 18 is_stmt 0 view .LVU176
+ 600 0012 43EA0040 		orr	r0, r3, r0, lsl #16
+ 601              	.LVL53:
+ 602              		.loc 1 175 18 view .LVU177
+ 603 0016 FFF7FEFF 		bl	__aeabi_ui2f
+ 604              	.LVL54:
+ 605              		.loc 1 175 18 view .LVU178
+ 606 001a 0249     		ldr	r1, .L41
+ 607 001c FFF7FEFF 		bl	__aeabi_fdiv
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 16
+
+
+ 608              	.LVL55:
+ 176:hardware/pzem/scr/pzem004t.c **** }
+ 609              		.loc 1 176 1 view .LVU179
+ 610 0020 08BD     		pop	{r3, pc}
+ 611              	.L42:
+ 612 0022 00BF     		.align	2
+ 613              	.L41:
+ 614 0024 00007A44 		.word	1148846080
+ 615              		.cfi_endproc
+ 616              	.LFE71:
+ 618              		.section	.text.PZEM_Power,"ax",%progbits
+ 619              		.align	1
+ 620              		.global	PZEM_Power
+ 621              		.syntax unified
+ 622              		.thumb
+ 623              		.thumb_func
+ 625              	PZEM_Power:
+ 626              	.LVL56:
+ 627              	.LFB72:
+ 177:hardware/pzem/scr/pzem004t.c **** 
+ 178:hardware/pzem/scr/pzem004t.c **** // Get power from cached data
+ 179:hardware/pzem/scr/pzem004t.c **** float PZEM_Power(PZEM_t *pzem) {
+ 628              		.loc 1 179 32 is_stmt 1 view -0
+ 629              		.cfi_startproc
+ 630              		@ args = 0, pretend = 0, frame = 0
+ 631              		@ frame_needed = 0, uses_anonymous_args = 0
+ 632              		.loc 1 179 32 is_stmt 0 view .LVU181
+ 633 0000 08B5     		push	{r3, lr}
+ 634              	.LCFI11:
+ 635              		.cfi_def_cfa_offset 8
+ 636              		.cfi_offset 3, -8
+ 637              		.cfi_offset 14, -4
+ 180:hardware/pzem/scr/pzem004t.c ****     // Power uses 2 registers: LOW word first, HIGH word second
+ 181:hardware/pzem/scr/pzem004t.c ****     uint16_t low_word = (pzem->lastResponse[9] << 8) | pzem->lastResponse[10];
+ 638              		.loc 1 181 5 is_stmt 1 view .LVU182
+ 639              		.loc 1 181 44 is_stmt 0 view .LVU183
+ 640 0002 427D     		ldrb	r2, [r0, #21]	@ zero_extendqisi2
+ 641              		.loc 1 181 74 view .LVU184
+ 642 0004 837D     		ldrb	r3, [r0, #22]	@ zero_extendqisi2
+ 643              		.loc 1 181 14 view .LVU185
+ 644 0006 43EA0223 		orr	r3, r3, r2, lsl #8
+ 645              	.LVL57:
+ 182:hardware/pzem/scr/pzem004t.c ****     uint16_t high_word = (pzem->lastResponse[11] << 8) | pzem->lastResponse[12];
+ 646              		.loc 1 182 5 is_stmt 1 view .LVU186
+ 647              		.loc 1 182 45 is_stmt 0 view .LVU187
+ 648 000a C27D     		ldrb	r2, [r0, #23]	@ zero_extendqisi2
+ 649              		.loc 1 182 76 view .LVU188
+ 650 000c 007E     		ldrb	r0, [r0, #24]	@ zero_extendqisi2
+ 651              	.LVL58:
+ 652              		.loc 1 182 14 view .LVU189
+ 653 000e 40EA0220 		orr	r0, r0, r2, lsl #8
+ 654              	.LVL59:
+ 183:hardware/pzem/scr/pzem004t.c ****     uint32_t value = ((uint32_t)high_word << 16) | low_word;
+ 655              		.loc 1 183 5 is_stmt 1 view .LVU190
+ 184:hardware/pzem/scr/pzem004t.c ****     return value / 10.0f;
+ 656              		.loc 1 184 5 view .LVU191
+ 657              		.loc 1 184 18 is_stmt 0 view .LVU192
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 17
+
+
+ 658 0012 43EA0040 		orr	r0, r3, r0, lsl #16
+ 659              	.LVL60:
+ 660              		.loc 1 184 18 view .LVU193
+ 661 0016 FFF7FEFF 		bl	__aeabi_ui2f
+ 662              	.LVL61:
+ 663              		.loc 1 184 18 view .LVU194
+ 664 001a 0249     		ldr	r1, .L45
+ 665 001c FFF7FEFF 		bl	__aeabi_fdiv
+ 666              	.LVL62:
+ 185:hardware/pzem/scr/pzem004t.c **** }
+ 667              		.loc 1 185 1 view .LVU195
+ 668 0020 08BD     		pop	{r3, pc}
+ 669              	.L46:
+ 670 0022 00BF     		.align	2
+ 671              	.L45:
+ 672 0024 00002041 		.word	1092616192
+ 673              		.cfi_endproc
+ 674              	.LFE72:
+ 676              		.section	.text.PZEM_Energy,"ax",%progbits
+ 677              		.align	1
+ 678              		.global	PZEM_Energy
+ 679              		.syntax unified
+ 680              		.thumb
+ 681              		.thumb_func
+ 683              	PZEM_Energy:
+ 684              	.LVL63:
+ 685              	.LFB73:
+ 186:hardware/pzem/scr/pzem004t.c **** 
+ 187:hardware/pzem/scr/pzem004t.c **** // Get energy from cached data
+ 188:hardware/pzem/scr/pzem004t.c **** float PZEM_Energy(PZEM_t *pzem) {
+ 686              		.loc 1 188 33 is_stmt 1 view -0
+ 687              		.cfi_startproc
+ 688              		@ args = 0, pretend = 0, frame = 0
+ 689              		@ frame_needed = 0, uses_anonymous_args = 0
+ 690              		.loc 1 188 33 is_stmt 0 view .LVU197
+ 691 0000 08B5     		push	{r3, lr}
+ 692              	.LCFI12:
+ 693              		.cfi_def_cfa_offset 8
+ 694              		.cfi_offset 3, -8
+ 695              		.cfi_offset 14, -4
+ 189:hardware/pzem/scr/pzem004t.c ****     // Energy uses 2 registers: LOW word first, HIGH word second
+ 190:hardware/pzem/scr/pzem004t.c ****     uint16_t low_word = (pzem->lastResponse[13] << 8) | pzem->lastResponse[14];
+ 696              		.loc 1 190 5 is_stmt 1 view .LVU198
+ 697              		.loc 1 190 44 is_stmt 0 view .LVU199
+ 698 0002 427E     		ldrb	r2, [r0, #25]	@ zero_extendqisi2
+ 699              		.loc 1 190 75 view .LVU200
+ 700 0004 837E     		ldrb	r3, [r0, #26]	@ zero_extendqisi2
+ 701              		.loc 1 190 14 view .LVU201
+ 702 0006 43EA0223 		orr	r3, r3, r2, lsl #8
+ 703              	.LVL64:
+ 191:hardware/pzem/scr/pzem004t.c ****     uint16_t high_word = (pzem->lastResponse[15] << 8) | pzem->lastResponse[16];
+ 704              		.loc 1 191 5 is_stmt 1 view .LVU202
+ 705              		.loc 1 191 45 is_stmt 0 view .LVU203
+ 706 000a C27E     		ldrb	r2, [r0, #27]	@ zero_extendqisi2
+ 707              		.loc 1 191 76 view .LVU204
+ 708 000c 007F     		ldrb	r0, [r0, #28]	@ zero_extendqisi2
+ 709              	.LVL65:
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 18
+
+
+ 710              		.loc 1 191 14 view .LVU205
+ 711 000e 40EA0220 		orr	r0, r0, r2, lsl #8
+ 712              	.LVL66:
+ 192:hardware/pzem/scr/pzem004t.c ****     uint32_t value = ((uint32_t)high_word << 16) | low_word;
+ 713              		.loc 1 192 5 is_stmt 1 view .LVU206
+ 193:hardware/pzem/scr/pzem004t.c ****     return value / 1000.0f;
+ 714              		.loc 1 193 5 view .LVU207
+ 715              		.loc 1 193 18 is_stmt 0 view .LVU208
+ 716 0012 43EA0040 		orr	r0, r3, r0, lsl #16
+ 717              	.LVL67:
+ 718              		.loc 1 193 18 view .LVU209
+ 719 0016 FFF7FEFF 		bl	__aeabi_ui2f
+ 720              	.LVL68:
+ 721              		.loc 1 193 18 view .LVU210
+ 722 001a 0249     		ldr	r1, .L49
+ 723 001c FFF7FEFF 		bl	__aeabi_fdiv
+ 724              	.LVL69:
+ 194:hardware/pzem/scr/pzem004t.c **** }
+ 725              		.loc 1 194 1 view .LVU211
+ 726 0020 08BD     		pop	{r3, pc}
+ 727              	.L50:
+ 728 0022 00BF     		.align	2
+ 729              	.L49:
+ 730 0024 00007A44 		.word	1148846080
+ 731              		.cfi_endproc
+ 732              	.LFE73:
+ 734              		.section	.text.PZEM_Frequency,"ax",%progbits
+ 735              		.align	1
+ 736              		.global	PZEM_Frequency
+ 737              		.syntax unified
+ 738              		.thumb
+ 739              		.thumb_func
+ 741              	PZEM_Frequency:
+ 742              	.LVL70:
+ 743              	.LFB74:
+ 195:hardware/pzem/scr/pzem004t.c **** 
+ 196:hardware/pzem/scr/pzem004t.c **** // Get frequency from cached data
+ 197:hardware/pzem/scr/pzem004t.c **** float PZEM_Frequency(PZEM_t *pzem) {
+ 744              		.loc 1 197 36 is_stmt 1 view -0
+ 745              		.cfi_startproc
+ 746              		@ args = 0, pretend = 0, frame = 0
+ 747              		@ frame_needed = 0, uses_anonymous_args = 0
+ 748              		.loc 1 197 36 is_stmt 0 view .LVU213
+ 749 0000 08B5     		push	{r3, lr}
+ 750              	.LCFI13:
+ 751              		.cfi_def_cfa_offset 8
+ 752              		.cfi_offset 3, -8
+ 753              		.cfi_offset 14, -4
+ 198:hardware/pzem/scr/pzem004t.c ****     uint32_t value = (pzem->lastResponse[17] << 8) | pzem->lastResponse[18];
+ 754              		.loc 1 198 5 is_stmt 1 view .LVU214
+ 755              		.loc 1 198 41 is_stmt 0 view .LVU215
+ 756 0002 427F     		ldrb	r2, [r0, #29]	@ zero_extendqisi2
+ 757              		.loc 1 198 72 view .LVU216
+ 758 0004 807F     		ldrb	r0, [r0, #30]	@ zero_extendqisi2
+ 759              	.LVL71:
+ 199:hardware/pzem/scr/pzem004t.c ****     return value / 10.0f;
+ 760              		.loc 1 199 5 is_stmt 1 view .LVU217
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 19
+
+
+ 761              		.loc 1 199 18 is_stmt 0 view .LVU218
+ 762 0006 40EA0220 		orr	r0, r0, r2, lsl #8
+ 763              	.LVL72:
+ 764              		.loc 1 199 18 view .LVU219
+ 765 000a FFF7FEFF 		bl	__aeabi_ui2f
+ 766              	.LVL73:
+ 767              		.loc 1 199 18 view .LVU220
+ 768 000e 0249     		ldr	r1, .L53
+ 769 0010 FFF7FEFF 		bl	__aeabi_fdiv
+ 770              	.LVL74:
+ 200:hardware/pzem/scr/pzem004t.c **** }
+ 771              		.loc 1 200 1 view .LVU221
+ 772 0014 08BD     		pop	{r3, pc}
+ 773              	.L54:
+ 774 0016 00BF     		.align	2
+ 775              	.L53:
+ 776 0018 00002041 		.word	1092616192
+ 777              		.cfi_endproc
+ 778              	.LFE74:
+ 780              		.section	.text.PZEM_PowerFactor,"ax",%progbits
+ 781              		.align	1
+ 782              		.global	PZEM_PowerFactor
+ 783              		.syntax unified
+ 784              		.thumb
+ 785              		.thumb_func
+ 787              	PZEM_PowerFactor:
+ 788              	.LVL75:
+ 789              	.LFB75:
+ 201:hardware/pzem/scr/pzem004t.c **** 
+ 202:hardware/pzem/scr/pzem004t.c **** // Get power factor from cached data
+ 203:hardware/pzem/scr/pzem004t.c **** float PZEM_PowerFactor(PZEM_t *pzem) {
+ 790              		.loc 1 203 38 is_stmt 1 view -0
+ 791              		.cfi_startproc
+ 792              		@ args = 0, pretend = 0, frame = 0
+ 793              		@ frame_needed = 0, uses_anonymous_args = 0
+ 794              		.loc 1 203 38 is_stmt 0 view .LVU223
+ 795 0000 08B5     		push	{r3, lr}
+ 796              	.LCFI14:
+ 797              		.cfi_def_cfa_offset 8
+ 798              		.cfi_offset 3, -8
+ 799              		.cfi_offset 14, -4
+ 204:hardware/pzem/scr/pzem004t.c ****     uint32_t value = (pzem->lastResponse[19] << 8) | pzem->lastResponse[20];
+ 800              		.loc 1 204 5 is_stmt 1 view .LVU224
+ 801              		.loc 1 204 41 is_stmt 0 view .LVU225
+ 802 0002 C27F     		ldrb	r2, [r0, #31]	@ zero_extendqisi2
+ 803              		.loc 1 204 72 view .LVU226
+ 804 0004 90F82000 		ldrb	r0, [r0, #32]	@ zero_extendqisi2
+ 805              	.LVL76:
+ 205:hardware/pzem/scr/pzem004t.c ****     return value / 100.0f;
+ 806              		.loc 1 205 5 is_stmt 1 view .LVU227
+ 807              		.loc 1 205 18 is_stmt 0 view .LVU228
+ 808 0008 40EA0220 		orr	r0, r0, r2, lsl #8
+ 809              	.LVL77:
+ 810              		.loc 1 205 18 view .LVU229
+ 811 000c FFF7FEFF 		bl	__aeabi_ui2f
+ 812              	.LVL78:
+ 813              		.loc 1 205 18 view .LVU230
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 20
+
+
+ 814 0010 0149     		ldr	r1, .L57
+ 815 0012 FFF7FEFF 		bl	__aeabi_fdiv
+ 816              	.LVL79:
+ 206:hardware/pzem/scr/pzem004t.c **** }
+ 817              		.loc 1 206 1 view .LVU231
+ 818 0016 08BD     		pop	{r3, pc}
+ 819              	.L58:
+ 820              		.align	2
+ 821              	.L57:
+ 822 0018 0000C842 		.word	1120403456
+ 823              		.cfi_endproc
+ 824              	.LFE75:
+ 826              		.section	.text.PZEM_ResetEnergy,"ax",%progbits
+ 827              		.align	1
+ 828              		.global	PZEM_ResetEnergy
+ 829              		.syntax unified
+ 830              		.thumb
+ 831              		.thumb_func
+ 833              	PZEM_ResetEnergy:
+ 834              	.LVL80:
+ 835              	.LFB76:
+ 207:hardware/pzem/scr/pzem004t.c **** 
+ 208:hardware/pzem/scr/pzem004t.c **** // Reset energy counter
+ 209:hardware/pzem/scr/pzem004t.c **** bool PZEM_ResetEnergy(PZEM_t *pzem) {
+ 836              		.loc 1 209 37 is_stmt 1 view -0
+ 837              		.cfi_startproc
+ 838              		@ args = 0, pretend = 0, frame = 16
+ 839              		@ frame_needed = 0, uses_anonymous_args = 0
+ 840              		.loc 1 209 37 is_stmt 0 view .LVU233
+ 841 0000 10B5     		push	{r4, lr}
+ 842              	.LCFI15:
+ 843              		.cfi_def_cfa_offset 8
+ 844              		.cfi_offset 4, -8
+ 845              		.cfi_offset 14, -4
+ 846 0002 86B0     		sub	sp, sp, #24
+ 847              	.LCFI16:
+ 848              		.cfi_def_cfa_offset 32
+ 849 0004 0446     		mov	r4, r0
+ 210:hardware/pzem/scr/pzem004t.c ****     uint8_t command[4];
+ 850              		.loc 1 210 5 is_stmt 1 view .LVU234
+ 211:hardware/pzem/scr/pzem004t.c ****     command[0] = pzem->addr;
+ 851              		.loc 1 211 5 view .LVU235
+ 852              		.loc 1 211 22 is_stmt 0 view .LVU236
+ 853 0006 0379     		ldrb	r3, [r0, #4]	@ zero_extendqisi2
+ 854              		.loc 1 211 16 view .LVU237
+ 855 0008 8DF81430 		strb	r3, [sp, #20]
+ 212:hardware/pzem/scr/pzem004t.c ****     command[1] = PZEM_RESET_ENERGY;
+ 856              		.loc 1 212 5 is_stmt 1 view .LVU238
+ 857              		.loc 1 212 16 is_stmt 0 view .LVU239
+ 858 000c 4223     		movs	r3, #66
+ 859 000e 8DF81530 		strb	r3, [sp, #21]
+ 213:hardware/pzem/scr/pzem004t.c ****     
+ 214:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = calculateCRC(command, 2);
+ 860              		.loc 1 214 5 is_stmt 1 view .LVU240
+ 861              		.loc 1 214 20 is_stmt 0 view .LVU241
+ 862 0012 0221     		movs	r1, #2
+ 863 0014 05A8     		add	r0, sp, #20
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 21
+
+
+ 864              	.LVL81:
+ 865              		.loc 1 214 20 view .LVU242
+ 866 0016 FFF7FEFF 		bl	calculateCRC
+ 867              	.LVL82:
+ 215:hardware/pzem/scr/pzem004t.c ****     command[2] = crc & 0xFF;
+ 868              		.loc 1 215 5 is_stmt 1 view .LVU243
+ 869              		.loc 1 215 16 is_stmt 0 view .LVU244
+ 870 001a 8DF81600 		strb	r0, [sp, #22]
+ 216:hardware/pzem/scr/pzem004t.c ****     command[3] = (crc >> 8) & 0xFF;
+ 871              		.loc 1 216 5 is_stmt 1 view .LVU245
+ 872              		.loc 1 216 16 is_stmt 0 view .LVU246
+ 873 001e 030A     		lsrs	r3, r0, #8
+ 874 0020 8DF81730 		strb	r3, [sp, #23]
+ 217:hardware/pzem/scr/pzem004t.c ****     
+ 218:hardware/pzem/scr/pzem004t.c ****     uint8_t response[5];
+ 875              		.loc 1 218 5 is_stmt 1 view .LVU247
+ 219:hardware/pzem/scr/pzem004t.c ****     return sendReceive(pzem, command, 4, response, 5);
+ 876              		.loc 1 219 5 view .LVU248
+ 877              		.loc 1 219 12 is_stmt 0 view .LVU249
+ 878 0024 0523     		movs	r3, #5
+ 879 0026 0093     		str	r3, [sp]
+ 880 0028 03AB     		add	r3, sp, #12
+ 881 002a 0422     		movs	r2, #4
+ 882 002c 05A9     		add	r1, sp, #20
+ 883 002e 2046     		mov	r0, r4
+ 884              	.LVL83:
+ 885              		.loc 1 219 12 view .LVU250
+ 886 0030 FFF7FEFF 		bl	sendReceive
+ 887              	.LVL84:
+ 220:hardware/pzem/scr/pzem004t.c **** }
+ 888              		.loc 1 220 1 view .LVU251
+ 889 0034 06B0     		add	sp, sp, #24
+ 890              	.LCFI17:
+ 891              		.cfi_def_cfa_offset 8
+ 892              		@ sp needed
+ 893 0036 10BD     		pop	{r4, pc}
+ 894              		.loc 1 220 1 view .LVU252
+ 895              		.cfi_endproc
+ 896              	.LFE76:
+ 898              		.text
+ 899              	.Letext0:
+ 900              		.file 2 "c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/arm-none-eabi/include/ma
+ 901              		.file 3 "c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/arm-none-eabi/include/sy
+ 902              		.file 4 "Drivers/CMSIS/Device/ST/STM32F1xx/Include/stm32f103xb.h"
+ 903              		.file 5 "c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/lib/gcc/arm-none-eabi/13
+ 904              		.file 6 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_def.h"
+ 905              		.file 7 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_dma.h"
+ 906              		.file 8 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_uart.h"
+ 907              		.file 9 "hardware/pzem/inc/pzem004t.h"
+ 908              		.file 10 "c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/arm-none-eabi/include/s
+ 909              		.file 11 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal.h"
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 22
+
+
+DEFINED SYMBOLS
+                            *ABS*:00000000 pzem004t.c
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:19     .text.calculateCRC:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:24     .text.calculateCRC:00000000 calculateCRC
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:120    .text.sendReceive:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:125    .text.sendReceive:00000000 sendReceive
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:356    .text.readRegisters:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:361    .text.readRegisters:00000000 readRegisters
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:444    .text.PZEM_Init:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:450    .text.PZEM_Init:00000000 PZEM_Init
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:483    .text.PZEM_ReadAll:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:489    .text.PZEM_ReadAll:00000000 PZEM_ReadAll
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:515    .text.PZEM_Voltage:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:521    .text.PZEM_Voltage:00000000 PZEM_Voltage
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:556    .text.PZEM_Voltage:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:561    .text.PZEM_Current:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:567    .text.PZEM_Current:00000000 PZEM_Current
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:614    .text.PZEM_Current:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:619    .text.PZEM_Power:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:625    .text.PZEM_Power:00000000 PZEM_Power
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:672    .text.PZEM_Power:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:677    .text.PZEM_Energy:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:683    .text.PZEM_Energy:00000000 PZEM_Energy
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:730    .text.PZEM_Energy:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:735    .text.PZEM_Frequency:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:741    .text.PZEM_Frequency:00000000 PZEM_Frequency
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:776    .text.PZEM_Frequency:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:781    .text.PZEM_PowerFactor:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:787    .text.PZEM_PowerFactor:00000000 PZEM_PowerFactor
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:822    .text.PZEM_PowerFactor:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:827    .text.PZEM_ResetEnergy:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:833    .text.PZEM_ResetEnergy:00000000 PZEM_ResetEnergy
+
+UNDEFINED SYMBOLS
+HAL_UART_Transmit
+HAL_GetTick
+__aeabi_ui2f
+__aeabi_fdiv
