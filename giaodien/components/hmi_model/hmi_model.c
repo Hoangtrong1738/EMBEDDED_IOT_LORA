@@ -173,13 +173,16 @@ static void eval_net_and_buzzer_locked(uint32_t now_ms)
     hmi_net_info_t *net = &s_model.net;
 
     bool any_alarm = false;
+    bool any_node_bz_sounding = false;
     for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
         if (s_model.nodes[i].state == HMI_NODE_ALARM) {
             any_alarm = true;
-            break;
+            if (s_model.nodes[i].limits.buzzer_node != 0U) {
+                any_node_bz_sounding = true;
+            }
         }
     }
-    net->gw_buzzer_sounding = net->gw_buzzer_en && any_alarm;
+    net->gw_buzzer_sounding = (net->gw_buzzer_en && any_alarm) || any_node_bz_sounding;
 
     if (!s_model.demo_mode) {
         if (!net->gw_seen || (int32_t)(now_ms - net->last_gw_rx_ms) >= (int32_t)HMI_GW_TIMEOUT_MS) {
@@ -312,6 +315,9 @@ void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t
     hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
     target->nodes[node_id - 1U].limits = clean;
     target->net.gw_buzzer_en = (clean.buzzer_gw != 0U);
+    for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        target->nodes[i].limits.buzzer_gw = clean.buzzer_gw;
+    }
     target->net.gw_seen = true;
     target->net.last_gw_rx_ms = now_ms;
     if (!s_model.demo_mode) {
@@ -532,11 +538,19 @@ void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
                              hmi_net_action_t action, uint32_t now_ms)
 {
     lock_model();
+    const bool prev_bz = s_model.net.gw_buzzer_en;
+    const bool mute_req = (action == HMI_NET_ACTION_MUTE_BUZZER);
     s_model.net.mode = mode;
     s_model.net.mqtt_en = mqtt_en;
-    s_model.net.gw_buzzer_en = (action == HMI_NET_ACTION_MUTE_BUZZER) ? false : gw_bz;
+    s_model.net.gw_buzzer_en = mute_req ? false : gw_bz;
+    const bool unmute_req = (!mute_req && s_model.net.gw_buzzer_en && !prev_bz);
     for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
         s_model.nodes[i].limits.buzzer_gw = s_model.net.gw_buzzer_en ? 1U : 0U;
+        if (mute_req) {
+            s_model.nodes[i].limits.buzzer_node = 0U;
+        } else if (unmute_req) {
+            s_model.nodes[i].limits.buzzer_node = 1U;
+        }
     }
 
     if (s_model.demo_mode) {

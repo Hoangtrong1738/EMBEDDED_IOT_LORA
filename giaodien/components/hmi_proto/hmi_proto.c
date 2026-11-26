@@ -158,6 +158,7 @@ esp_err_t hmi_proto_send_set(uint8_t node_id, const hmi_node_limits_t *lim)
              (unsigned)c.amp_max_x10, (unsigned)c.watt_max,
              (unsigned)c.temp_max, (unsigned)c.hum_max,
              (unsigned)c.en_mask, (unsigned)c.buzzer_node, (unsigned)c.buzzer_gw);
+    ESP_LOGI(TAG, "HMI TX: %s", buf);
     return send_line_raw(buf);
 }
 
@@ -167,6 +168,7 @@ esp_err_t hmi_proto_send_netset(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
     char buf[64];
     snprintf(buf, sizeof(buf), "NETSET,%u,%u,%u,%u",
              (unsigned)mode, mqtt_en ? 1U : 0U, gw_bz ? 1U : 0U, (unsigned)action);
+    ESP_LOGI(TAG, "HMI TX: %s", buf);
     return send_line_raw(buf);
 }
 
@@ -253,6 +255,12 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         lim.en_mask = (uint8_t)strtoul(f[8], NULL, 0);
         lim.buzzer_node = (uint8_t)strtoul(f[9], NULL, 10);
         lim.buzzer_gw = (uint8_t)strtoul(f[10], NULL, 10);
+        if (id == 1U) {
+            ESP_LOGI(TAG, "GW LIM N1: per=%us V=%u A=%.1f W=%u T=%u H=%u mask=0x%02X bzN=%u bzGW=%u",
+                     (unsigned)lim.period_s, (unsigned)lim.volt_max, lim.amp_max_x10 / 10.0f,
+                     (unsigned)lim.watt_max, (unsigned)lim.temp_max, (unsigned)lim.hum_max,
+                     (unsigned)lim.en_mask, (unsigned)lim.buzzer_node, (unsigned)lim.buzzer_gw);
+        }
         hmi_model_apply_lim(id, &lim, t_ms);
         return true;
     }

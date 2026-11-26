@@ -40,6 +40,7 @@ static const char *TAG = "gw_net_mqtt";
 typedef enum {
     PUB_KIND_TELEMETRY = 0,
     PUB_KIND_CONFIG_SYNC,
+    PUB_KIND_GW_STATE,
 } pub_kind_t;
 
 typedef struct {
@@ -49,6 +50,7 @@ typedef struct {
     float          snr;
     uint8_t        node_id;
     gw_limits_t    lim;
+    gw_net_status_t net;
     char           src[12];
     bool           node_synced;
 } mqtt_pub_msg_t;
@@ -675,6 +677,35 @@ static void handle_inbound_publish(const char *topic, const char *payload, bool 
     if (strstr(topic, "/config") == NULL || strstr(topic, "/config_state") != NULL) {
         return;
     }
+
+    /* Lenh dieu khien Gateway tu Web: lora_pzem_s3_2026/gateway/config */
+    if (strstr(topic, "/gateway/config") != NULL) {
+        if (retained || json_is_internal_src(payload)) return;
+        double v = 0.0;
+        bool has_mode = false;
+        gw_net_mode_t mode = GW_NET_MODE_AUTO;
+        bool has_mute = false;
+        bool mute_all = false;
+        if (json_find_number(payload, "mode", &v)) {
+            int mi = (int)llround(v);
+            if (mi >= (int)GW_NET_MODE_OFF && mi <= (int)GW_NET_MODE_AUTO) {
+                has_mode = true;
+                mode = (gw_net_mode_t)mi;
+            }
+        }
+        if (json_find_number(payload, "mute_all", &v)) {
+            has_mute = true;
+            mute_all = (v != 0.0);
+        }
+        if ((has_mode || has_mute) && s_cb.on_mqtt_gw_cmd != NULL) {
+            ESP_LOGI(TAG, "MQTT gateway cmd RX: has_mode=%u(%u) has_mute=%u(%u)",
+                     has_mode ? 1U : 0U, (unsigned)mode,
+                     has_mute ? 1U : 0U, mute_all ? 1U : 0U);
+            s_cb.on_mqtt_gw_cmd(has_mode, mode, has_mute, mute_all);
+        }
+        return;
+    }
+
     const uint8_t node_id = parse_node_id_from_topic(topic);
     if (!gw_node_id_valid(node_id)) return;
 
@@ -751,6 +782,36 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
         snprintf(topic, topic_cap, "%s/node%u/config_state",
                  GW_MQTT_TOPIC_PREFIX, (unsigned)m->node_id);
         format_limits_json(payload, pay_cap, &m->lim, m->src, m->node_synced);
+        *out_retain = true;
+        return true;
+    } else if (m->kind == PUB_KIND_GW_STATE) {
+        char ssid_s[33], ip_s[24], op_s[24];
+        size_t j = 0U;
+        for (size_t i = 0; m->net.ssid[i] != '\0' && j + 1U < sizeof(ssid_s); ++i) {
+            char c = m->net.ssid[i];
+            if (c != '"' && c != '\\' && (unsigned char)c >= 0x20U) ssid_s[j++] = c;
+        }
+        ssid_s[j] = '\0';
+        if (ssid_s[0] == '\0') strlcpy(ssid_s, "--", sizeof(ssid_s));
+        strlcpy(ip_s, m->net.ip[0] ? m->net.ip : "0.0.0.0", sizeof(ip_s));
+        j = 0U;
+        for (size_t i = 0; m->net.operator_name[i] != '\0' && j + 1U < sizeof(op_s); ++i) {
+            char c = m->net.operator_name[i];
+            if (c != '"' && c != '\\' && (unsigned char)c >= 0x20U) op_s[j++] = c;
+        }
+        op_s[j] = '\0';
+        if (op_s[0] == '\0') strlcpy(op_s, "--", sizeof(op_s));
+
+        snprintf(topic, topic_cap, "%s/gateway/state", GW_MQTT_TOPIC_PREFIX);
+        snprintf(payload, pay_cap,
+                 "{\"mode\":%u,\"active\":%u,\"wifi_ok\":%u,\"wifi_rssi\":%d,"
+                 "\"g4_ok\":%u,\"g4_csq\":%u,\"mqtt_en\":%u,\"gw_buzzer\":%u,"
+                 "\"ssid\":\"%.32s\",\"ip\":\"%.23s\",\"op\":\"%.23s\",\"src\":\"%.10s\"}",
+                 (unsigned)m->net.mode, (unsigned)m->net.active,
+                 m->net.wifi_ok ? 1U : 0U, (int)m->net.wifi_rssi,
+                 m->net.g4_ok ? 1U : 0U, (unsigned)m->net.g4_csq,
+                 m->net.mqtt_en ? 1U : 0U, m->net.gw_buzzer_en ? 1U : 0U,
+                 ssid_s, ip_s, op_s, m->src[0] ? m->src : "gw");
         *out_retain = true;
         return true;
     }
@@ -1243,6 +1304,19 @@ void gw_net_publish_config_state(uint8_t node_id, const gw_limits_t *lim,
         .lim = *lim,
         .node_synced = node_synced,
     };
+    strlcpy(m.src, (src && src[0]) ? src : "gw", sizeof(m.src));
+    (void)xQueueSend(s_pub_queue, &m, 0);
+}
+
+void gw_net_publish_gw_state(const char *src)
+{
+    if (s_pub_queue == NULL) return;
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_GW_STATE;
+    lock_net();
+    m.net = s_status;
+    unlock_net();
     strlcpy(m.src, (src && src[0]) ? src : "gw", sizeof(m.src));
     (void)xQueueSend(s_pub_queue, &m, 0);
 }

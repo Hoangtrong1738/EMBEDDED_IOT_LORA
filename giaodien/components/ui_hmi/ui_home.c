@@ -152,6 +152,7 @@ static uint8_t s_edit_node = 0xFFU;
 static uint8_t s_save_state = 0U;
 static uint32_t s_save_ts_ms = 0U;
 static uint32_t s_seen_ack_cnt = 0U;
+static lv_timer_t *s_auto_commit_timer = NULL;
 
 static void detail_build(void);
 static void node_set_build(void);
@@ -160,6 +161,8 @@ static void home_refresh(void);
 static void detail_refresh(void);
 static void node_set_refresh(void);
 static void net_set_refresh(void);
+static void node_commit_limits(void);
+static void node_flush_pending_commit(void);
 
 static void set_txt_c(lv_obj_t *obj, lv_color_t c)
 {
@@ -403,6 +406,7 @@ static void node_edit_load_from_model(const hmi_model_t *model, bool force)
 static void open_home_cb(lv_event_t *event)
 {
     (void)event;
+    node_flush_pending_commit();
     s_edit_dirty = false;
     s_save_state = 0U;
     home_refresh();
@@ -467,12 +471,45 @@ static void send_net_command(hmi_net_mode_t mode, bool mqtt, bool buzzer,
     hmi_model_set_local_net(mode, mqtt, buzzer, action, lv_tick_get());
 }
 
+static void get_buzzer_state(const hmi_model_t *model,
+                             bool *gw_on, bool *node_on,
+                             bool *gw_sounding, bool *node_sounding)
+{
+    bool g_on = false;
+    bool n_on = false;
+    bool any_al = false;
+    bool n_snd = false;
+    if (model != NULL) {
+        g_on = model->net.gw_buzzer_en;
+        for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+            const hmi_node_t *nd = &model->nodes[i];
+            if (nd->provisioned && nd->limits.buzzer_node != 0U) {
+                n_on = true;
+            }
+            if (nd->state == HMI_NODE_ALARM) {
+                any_al = true;
+                if (nd->limits.buzzer_node != 0U) {
+                    n_snd = true;
+                }
+            }
+        }
+    }
+    if (gw_on != NULL) *gw_on = g_on;
+    if (node_on != NULL) *node_on = n_on;
+    if (gw_sounding != NULL) *gw_sounding = (g_on && any_al);
+    if (node_sounding != NULL) *node_sounding = n_snd;
+}
+
 static void mute_cb(lv_event_t *event)
 {
     (void)event;
     hmi_model_t model;
     hmi_model_get_snapshot(&model);
-    const bool next_bz = !model.net.gw_buzzer_en;
+    bool gw_on = false;
+    bool node_on = false;
+    get_buzzer_state(&model, &gw_on, &node_on, NULL, NULL);
+    const bool any_on = (gw_on || node_on);
+    const bool next_bz = !any_on;
     send_net_command(model.net.mode, model.net.mqtt_en, next_bz,
                      next_bz ? HMI_NET_ACTION_APPLY : HMI_NET_ACTION_MUTE_BUZZER);
     if (lv_screen_active() == s_home) home_refresh();
@@ -903,6 +940,42 @@ static void open_touch_cal_cb(lv_event_t *event)
     start_touch_cal(true);
 }
 
+static void node_cancel_auto_commit(void)
+{
+    if (s_auto_commit_timer != NULL) {
+        lv_timer_delete(s_auto_commit_timer);
+        s_auto_commit_timer = NULL;
+    }
+}
+
+static void node_auto_commit_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    node_cancel_auto_commit();
+    if (s_edit_dirty) {
+        node_commit_limits();
+    }
+}
+
+static void node_schedule_auto_commit(void)
+{
+    if (s_auto_commit_timer == NULL) {
+        s_auto_commit_timer = lv_timer_create(node_auto_commit_timer_cb, 450U, NULL);
+    } else {
+        lv_timer_reset(s_auto_commit_timer);
+    }
+}
+
+static void node_flush_pending_commit(void)
+{
+    if (s_auto_commit_timer != NULL && s_edit_dirty) {
+        node_cancel_auto_commit();
+        node_commit_limits();
+    } else {
+        node_cancel_auto_commit();
+    }
+}
+
 static void node_step_cb(lv_event_t *event)
 {
     hmi_model_t model;
@@ -928,26 +1001,18 @@ static void node_step_cb(lv_event_t *event)
     s_edit_dirty = true;
     s_save_state = 0U;
     node_set_refresh();
-}
-
-static void node_enable_cb(lv_event_t *event)
-{
-    hmi_model_t model;
-    hmi_model_get_snapshot(&model);
-    node_edit_load_from_model(&model, false);
-    const uint8_t mask = (uint8_t)(intptr_t)lv_event_get_user_data(event);
-    s_edit_lim.en_mask ^= mask;
-    hmi_limits_clamp(&s_edit_lim);
-    s_edit_dirty = true;
-    s_save_state = 0U;
-    node_set_refresh();
+    /* Tu dong luu & dong bo sang Gateway + Node + Web sau 450ms ngung bam +/- */
+    node_schedule_auto_commit();
 }
 
 static void node_commit_limits(void)
 {
+    node_cancel_auto_commit();
     hmi_model_t model;
     hmi_model_get_snapshot(&model);
-    node_edit_load_from_model(&model, false);
+    if (s_edit_node != s_active_node) {
+        node_edit_load_from_model(&model, true);
+    }
     hmi_limits_clamp(&s_edit_lim);
     s_edit_dirty = false;
     hmi_model_set_local_limits(s_active_node + 1U, &s_edit_lim, lv_tick_get());
@@ -966,6 +1031,17 @@ static void node_commit_limits(void)
     node_set_refresh();
 }
 
+static void node_enable_cb(lv_event_t *event)
+{
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    node_edit_load_from_model(&model, false);
+    const uint8_t mask = (uint8_t)(intptr_t)lv_event_get_user_data(event);
+    s_edit_lim.en_mask ^= mask;
+    /* Gui ngay xuong Gateway + Node + Web giong nhu nut BAT/TAT tren Web */
+    node_commit_limits();
+}
+
 static void node_buzzer_cb(lv_event_t *event)
 {
     hmi_model_t model;
@@ -977,13 +1053,8 @@ static void node_buzzer_cb(lv_event_t *event)
     } else {
         s_edit_lim.buzzer_gw = !s_edit_lim.buzzer_gw;
     }
-    if (!s_edit_dirty) {
-        /* Khong co ban nhap do dang -> gui ngay lap tuc xuong Gateway & Node */
-        node_commit_limits();
-    } else {
-        /* Dang chinh do nguong -> luu vao ban nhap de bam LUU* gui chung 1 goi */
-        node_set_refresh();
-    }
+    /* Luon gui ngay xuong Gateway & Node khi bam bat/tat coi (khong de bi ghi de mat thao tac) */
+    node_commit_limits();
 }
 
 static void node_save_cb(lv_event_t *event)
@@ -1004,6 +1075,9 @@ static void node_restore_cb(lv_event_t *event)
 static void node_prev_cb(lv_event_t *event)
 {
     (void)event;
+    if (lv_screen_active() == s_node_set) {
+        node_flush_pending_commit();
+    }
     s_active_node = (uint8_t)((s_active_node + HMI_NODE_COUNT - 1U) % HMI_NODE_COUNT);
     if (lv_screen_active() == s_detail) {
         detail_refresh();
@@ -1019,6 +1093,9 @@ static void node_prev_cb(lv_event_t *event)
 static void node_next_cb(lv_event_t *event)
 {
     (void)event;
+    if (lv_screen_active() == s_node_set) {
+        node_flush_pending_commit();
+    }
     s_active_node = (uint8_t)((s_active_node + 1U) % HMI_NODE_COUNT);
     if (lv_screen_active() == s_detail) {
         detail_refresh();
@@ -1090,16 +1167,24 @@ static void home_refresh(void)
     }
     lv_label_set_text(s_home_status, top_txt);
 
-    /* Cap nhat trang thai nut COI tren Trang chu (DO=dang keu, XANH=bat, XAM=tat) */
-    if (!model.net.gw_buzzer_en) {
-        lv_label_set_text(s_home_mute_lbl, "CÒI TẮT");
-        style_outline_btn(s_home_mute_btn, p->card, p->divider, p->muted);
-    } else if (model.net.gw_buzzer_sounding) {
+    /* Cap nhat trang thai nut COI tong tren Trang chu (dong bo GW + Node) */
+    bool gw_bz_on = false, nd_bz_on = false, gw_snd = false, nd_snd = false;
+    get_buzzer_state(&model, &gw_bz_on, &nd_bz_on, &gw_snd, &nd_snd);
+    if (gw_snd || nd_snd) {
         lv_label_set_text(s_home_mute_lbl, "TẮT CÒI");
         style_solid_btn(s_home_mute_btn, p->red, lv_color_white());
-    } else {
+    } else if (gw_bz_on && nd_bz_on) {
         lv_label_set_text(s_home_mute_lbl, "CÒI BẬT");
         style_outline_btn(s_home_mute_btn, p->green_bg, p->green, p->green);
+    } else if (gw_bz_on) {
+        lv_label_set_text(s_home_mute_lbl, "CÒI GW");
+        style_outline_btn(s_home_mute_btn, p->amber_bg, p->amber, p->amber);
+    } else if (nd_bz_on) {
+        lv_label_set_text(s_home_mute_lbl, "CÒI ND");
+        style_outline_btn(s_home_mute_btn, p->amber_bg, p->amber, p->amber);
+    } else {
+        lv_label_set_text(s_home_mute_lbl, "CÒI TẮT");
+        style_outline_btn(s_home_mute_btn, p->card, p->divider, p->muted);
     }
 
     uint32_t online_cnt = 0U;
@@ -1415,22 +1500,36 @@ static void node_set_refresh(void)
         const bool enabled = (l->en_mask & (1U << i)) != 0U;
         lv_label_set_text(s_node_en_lbls[i], enabled ? "BẬT" : "TẮT");
         style_outline_btn(s_node_en_btns[i],
-                          enabled ? p->green_bg : p->btn_bg,
-                          enabled ? p->green : p->muted,
+                          enabled ? p->green_bg : p->card,
+                          enabled ? p->green : p->divider,
                           enabled ? p->green : p->muted);
     }
 
-    lv_label_set_text(s_bz_node_lbl, l->buzzer_node ? "CÒI NODE: BẬT" : "CÒI NODE: TẮT");
-    style_outline_btn(s_bz_node_btn,
-                      l->buzzer_node ? p->green_bg : p->btn_bg,
-                      l->buzzer_node ? p->green : p->border,
-                      l->buzzer_node ? p->green : p->text);
+    bool gw_bz_snd = false;
+    get_buzzer_state(&model, NULL, NULL, &gw_bz_snd, NULL);
+    const bool this_node_snd = (model.nodes[s_active_node].state == HMI_NODE_ALARM &&
+                                l->buzzer_node != 0U);
+    if (this_node_snd) {
+        lv_label_set_text(s_bz_node_lbl, "CÒI NODE: KÊU!");
+        style_solid_btn(s_bz_node_btn, p->red, lv_color_white());
+    } else if (l->buzzer_node != 0U) {
+        lv_label_set_text(s_bz_node_lbl, "CÒI NODE: BẬT");
+        style_outline_btn(s_bz_node_btn, p->green_bg, p->green, p->green);
+    } else {
+        lv_label_set_text(s_bz_node_lbl, "CÒI NODE: TẮT");
+        style_outline_btn(s_bz_node_btn, p->card, p->divider, p->muted);
+    }
 
-    lv_label_set_text(s_bz_gw_lbl, l->buzzer_gw ? "CÒI GW: BẬT" : "CÒI GW: TẮT");
-    style_outline_btn(s_bz_gw_btn,
-                      l->buzzer_gw ? p->green_bg : p->btn_bg,
-                      l->buzzer_gw ? p->green : p->border,
-                      l->buzzer_gw ? p->green : p->text);
+    if (gw_bz_snd && l->buzzer_gw != 0U) {
+        lv_label_set_text(s_bz_gw_lbl, "CÒI GW: KÊU!");
+        style_solid_btn(s_bz_gw_btn, p->red, lv_color_white());
+    } else if (l->buzzer_gw != 0U) {
+        lv_label_set_text(s_bz_gw_lbl, "CÒI GW: BẬT");
+        style_outline_btn(s_bz_gw_btn, p->green_bg, p->green, p->green);
+    } else {
+        lv_label_set_text(s_bz_gw_lbl, "CÒI GW: TẮT");
+        style_outline_btn(s_bz_gw_btn, p->card, p->divider, p->muted);
+    }
 }
 
 static void net_set_refresh(void)
@@ -1470,7 +1569,7 @@ static void net_set_refresh(void)
     } else {
         snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 4G: %s \xE2\x80\xA2 RTC: Chờ SNTP",
                  model.net.mqtt_ok ? "OK" : (model.net.mqtt_en ? "Chờ" : "Tắt"),
-                 model.net.g4_ok ? model.net.operator_name : "Dự phòng");
+                 model.net.g4_ok ? model.net.operator_name : "OFF");
     }
     lv_label_set_text(s_net_info_line2, line2);
 
@@ -1486,26 +1585,34 @@ static void net_set_refresh(void)
                       model.net.mqtt_en ? "MQTT: BẬT" : "MQTT: TẮT");
     style_outline_btn(s_net_mqtt_btn,
                       model.net.mqtt_en ? p->green_bg : p->card,
-                      model.net.mqtt_en ? p->green : p->border,
-                      model.net.mqtt_en ? p->green : p->text);
+                      model.net.mqtt_en ? p->green : p->divider,
+                      model.net.mqtt_en ? p->green : p->muted);
 
-    if (!model.net.gw_buzzer_en) {
-        lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "CÒI: TẮT");
-        style_outline_btn(s_net_mute_btn, p->card, p->divider, p->muted);
-    } else if (model.net.gw_buzzer_sounding) {
+    bool gw_bz_on = false, nd_bz_on = false, gw_snd = false, nd_snd = false;
+    get_buzzer_state(&model, &gw_bz_on, &nd_bz_on, &gw_snd, &nd_snd);
+    if (gw_snd || nd_snd) {
         lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "TẮT CÒI!");
         style_solid_btn(s_net_mute_btn, p->red, lv_color_white());
-    } else {
+    } else if (gw_bz_on && nd_bz_on) {
         lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "CÒI: BẬT");
         style_outline_btn(s_net_mute_btn, p->green_bg, p->green, p->green);
+    } else if (gw_bz_on) {
+        lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "CÒI: GW");
+        style_outline_btn(s_net_mute_btn, p->amber_bg, p->amber, p->amber);
+    } else if (nd_bz_on) {
+        lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "CÒI: NODE");
+        style_outline_btn(s_net_mute_btn, p->amber_bg, p->amber, p->amber);
+    } else {
+        lv_label_set_text(lv_obj_get_child(s_net_mute_btn, 0), "CÒI: TẮT");
+        style_outline_btn(s_net_mute_btn, p->card, p->divider, p->muted);
     }
 
     lv_label_set_text(lv_obj_get_child(s_net_demo_btn, 0),
                       model.demo_mode ? "DEMO: BẬT" : "DEMO: TẮT");
     style_outline_btn(s_net_demo_btn,
                       model.demo_mode ? p->amber_bg : p->card,
-                      model.demo_mode ? p->amber : p->border,
-                      model.demo_mode ? p->amber : p->text);
+                      model.demo_mode ? p->amber : p->divider,
+                      model.demo_mode ? p->amber : p->muted);
 
     const uint8_t levels[3] = {30U, 60U, 100U};
     for (uint32_t i = 0; i < 3; ++i) {
@@ -1847,7 +1954,7 @@ static void net_set_build(void)
 
     s_net_mqtt_btn = make_btn(s_net_set, "MQTT: BẬT", 4, 147, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_mqtt_btn, mqtt_cb, LV_EVENT_CLICKED, NULL);
-    s_net_mute_btn = make_btn(s_net_set, "TẮT CÒI", 109, 147, 102, 30, &ui_font_vn_14);
+    s_net_mute_btn = make_btn(s_net_set, "CÒI: BẬT", 109, 147, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_mute_btn, mute_cb, LV_EVENT_CLICKED, NULL);
     s_net_demo_btn = make_btn(s_net_set, "DEMO: TẮT", 214, 147, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_demo_btn, demo_cb, LV_EVENT_CLICKED, NULL);
@@ -1984,7 +2091,7 @@ static void build_ui(void)
     detail_refresh();
     node_set_refresh();
     net_set_refresh();
-    lv_timer_create(ui_refresh_cb, 500, NULL);
+    lv_timer_create(ui_refresh_cb, 150, NULL);
 }
 
 void ui_hmi_init(lv_display_t *disp)

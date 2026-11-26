@@ -41,6 +41,7 @@ typedef enum {
     APP_EV_HMI_SET_WIFI,
     APP_EV_HMI_WIFI_SCAN,
     APP_EV_MQTT_CONFIG,
+    APP_EV_MQTT_GW_CMD,
     APP_EV_NET_CHANGED,
 } app_event_type_t;
 
@@ -57,6 +58,9 @@ typedef struct {
     gw_net_mode_t    net_mode;
     bool             mqtt_en;
     bool             gw_bz;
+    bool             has_mode;
+    bool             has_mute;
+    bool             mute_all;
     gw_hmi_net_action_t net_action;
     char             ssid[33];
     char             pass[65];
@@ -156,6 +160,19 @@ static void cb_mqtt_config(uint8_t node_id, const gw_limits_patch_t *patch)
         .type = APP_EV_MQTT_CONFIG,
         .node_id = node_id,
         .patch = *patch,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_mqtt_gw_cmd(bool has_mode, gw_net_mode_t mode,
+                           bool has_mute, bool mute_all)
+{
+    app_event_t ev = {
+        .type = APP_EV_MQTT_GW_CMD,
+        .has_mode = has_mode,
+        .net_mode = mode,
+        .has_mute = has_mute,
+        .mute_all = mute_all,
     };
     post_app_event(&ev);
 }
@@ -462,6 +479,7 @@ static void apply_node_limits(gw_nvs_config_t *cfg,
         }
         push_net_to_hmi();
         if (last_net_tx_ms != NULL) *last_net_tx_ms = now;
+        gw_net_publish_gw_state(src);
     }
 }
 
@@ -653,6 +671,7 @@ static void gateway_process_task(void *argument)
                 update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
                 push_net_to_hmi();
                 last_net_tx_ms = now;
+                gw_net_publish_gw_state("hmi");
                 (void)gw_hmi_send_ack("NETSET", 0U, 0U);
                 break;
             }
@@ -668,6 +687,7 @@ static void gateway_process_task(void *argument)
                 gw_net_set_wifi_credentials(cfg.wifi_ssid, cfg.wifi_pass);
                 push_net_to_hmi();
                 last_net_tx_ms = now;
+                gw_net_publish_gw_state("hmi");
                 (void)gw_hmi_send_ack("WIFISET", 0U, 0U);
                 break;
             }
@@ -689,6 +709,42 @@ static void gateway_process_task(void *argument)
                 break;
             }
 
+            case APP_EV_MQTT_GW_CMD: {
+                bool cfg_changed = false;
+                if (ev.has_mode && ev.net_mode != GW_NET_MODE_OFF) {
+                    cfg.net_mode = ev.net_mode;
+                    cfg_changed = true;
+                }
+                if (ev.has_mute) {
+                    const bool next_bz = !ev.mute_all;
+                    cfg.gw_buzzer_en = next_bz;
+                    cfg_changed = true;
+                    for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+                        cfg.limits[i].buzzer = next_bz ? 1U : 0U;
+                        cfg.limits[i].buzzer_node = next_bz ? 1U : 0U;
+                        (void)gw_nvs_save_limits((uint8_t)(i + 1U), &cfg.limits[i]);
+                        (void)gateway_state_queue_config(&nodes[i]);
+                        if (nodes[i].provisioned) {
+                            queue_lora_config((uint8_t)(i + 1U), &nodes[i],
+                                              &cfg.limits[i], 0U);
+                            nodes[i].last_config_send_ms = now;
+                        }
+                        (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg.limits[i]);
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                                                    "web", false);
+                    }
+                }
+                if (cfg_changed) {
+                    (void)gw_nvs_save_net(cfg.net_mode, cfg.mqtt_en, cfg.gw_buzzer_en);
+                    gw_net_apply_settings(cfg.net_mode, cfg.mqtt_en, cfg.gw_buzzer_en);
+                    update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+                    push_net_to_hmi();
+                    last_net_tx_ms = now;
+                    gw_net_publish_gw_state("web");
+                }
+                break;
+            }
+
             case APP_EV_NET_CHANGED: {
                 gw_net_status_t ns;
                 gw_net_get_status(&ns);
@@ -700,11 +756,14 @@ static void gateway_process_task(void *argument)
                     time_pushed_once = true;
                 }
                 if (ns.mqtt_ok && !prev_mqtt_ok) {
-                    /* Dong bo cau hinh hien tai trong NVS len Node-RED qua config_state */
+                    /* Dong bo cau hinh hien tai trong NVS len Node-RED qua config_state + gateway/state */
                     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
                         gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
                                                     "gw", nodes[i].config_synced);
                     }
+                    gw_net_publish_gw_state("gw");
+                } else if (ns.mqtt_ok) {
+                    gw_net_publish_gw_state("gw");
                 }
                 prev_mqtt_ok = ns.mqtt_ok;
                 break;
@@ -815,6 +874,7 @@ void app_main(void)
 
     const gw_net_callbacks_t net_cb = {
         .on_mqtt_config = cb_mqtt_config,
+        .on_mqtt_gw_cmd = cb_mqtt_gw_cmd,
         .on_net_changed = cb_net_changed,
         .on_wifi_scan_done = cb_wifi_scan_done,
     };
