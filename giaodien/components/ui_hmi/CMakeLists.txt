@@ -1,4 +1,4 @@
-idf_component_register(SRCS "ui_theme.c" "ui_home.c" "ui_detail.c"
+idf_component_register(SRCS "ui_theme.c" "ui_home.c"
                              "fonts/ui_font_vn_12.c"
                              "fonts/ui_font_vn_14.c"
                              "fonts/ui_font_vn_16.c"

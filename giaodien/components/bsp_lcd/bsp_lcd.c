@@ -124,6 +124,33 @@ static esp_err_t lcd_clear_black(esp_lcd_panel_handle_t panel)
     return err;
 }
 
+/* Standard 2.8" SPI ILI9341 (MSP2807 / TFT_eSPI / Adafruit) power, VCOM & gamma
+ * Replaces esp_lcd_ili9341 WROVER-KIT defaults (0xC5={0x43,0x4C}, 0xC7={0xA0})
+ * which cause milky/washed-out contrast on standard 2.8" ILI9341 TN panels.
+ * Intentionally omits 0x36 (MADCTL) and 0x3A (COLMOD) so esp_lcd_ili9341 keeps
+ * board_config.h orientation & RGB565 settings intact. */
+static const ili9341_lcd_init_cmd_t s_ili9341_init_cmds[] = {
+    {0xCF, (uint8_t[]){0x00, 0xC1, 0x30}, 3, 0},
+    {0xED, (uint8_t[]){0x64, 0x03, 0x12, 0x81}, 4, 0},
+    {0xE8, (uint8_t[]){0x85, 0x00, 0x78}, 3, 0},
+    {0xCB, (uint8_t[]){0x39, 0x2C, 0x00, 0x34, 0x02}, 5, 0},
+    {0xF7, (uint8_t[]){0x20}, 1, 0},
+    {0xEA, (uint8_t[]){0x00, 0x00}, 2, 0},
+    {0xC0, (uint8_t[]){0x23}, 1, 0},       /* Power Control 1: VRH = 4.60V */
+    {0xC1, (uint8_t[]){0x10}, 1, 0},       /* Power Control 2: SAP/BT */
+    {0xC5, (uint8_t[]){0x3E, 0x28}, 2, 0}, /* VCOM Control 1: VCOMH=4.25V, VCOML=-1.50V */
+    {0xC7, (uint8_t[]){0x86}, 1, 0},       /* VCOM Control 2: deep black offset */
+    {0xB1, (uint8_t[]){0x00, 0x18}, 2, 0}, /* Frame Rate: 79Hz */
+    {0xF2, (uint8_t[]){0x00}, 1, 0},       /* 3Gamma Function Disable */
+    {0x26, (uint8_t[]){0x01}, 1, 0},       /* Gamma curve 1 */
+    {0xE0, (uint8_t[]){0x0F, 0x31, 0x2B, 0x0C, 0x0E, 0x08, 0x4E, 0xF1,
+                       0x37, 0x07, 0x10, 0x03, 0x0E, 0x09, 0x00}, 15, 0},
+    {0xE1, (uint8_t[]){0x00, 0x0E, 0x14, 0x03, 0x11, 0x07, 0x31, 0xC1,
+                       0x48, 0x08, 0x0F, 0x0C, 0x31, 0x36, 0x0F}, 15, 0},
+    {0xB7, (uint8_t[]){0x07}, 1, 0},
+    {0xB6, (uint8_t[]){0x08, 0x82, 0x27}, 3, 0},
+};
+
 esp_err_t bsp_lcd_init(lv_display_t **out_disp)
 {
     ESP_RETURN_ON_ERROR(init_backlight_pwm(), TAG, "Backlight PWM init failed");
@@ -174,12 +201,17 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
         esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_SPI_HOST, &io_cfg, &io),
         TAG, "Panel IO SPI init failed");
 
-    /* 3) Driver ILI9341 */
+    /* 3) Driver ILI9341 voi bang VCOM/Gamma chuan cho man 2.8" SPI */
     esp_lcd_panel_handle_t panel = NULL;
+    ili9341_vendor_config_t vendor_cfg = {
+        .init_cmds = s_ili9341_init_cmds,
+        .init_cmds_size = sizeof(s_ili9341_init_cmds) / sizeof(s_ili9341_init_cmds[0]),
+    };
     const esp_lcd_panel_dev_config_t panel_cfg = {
         .reset_gpio_num = LCD_PIN_RST,
         .rgb_ele_order = LCD_BGR_ORDER ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
+        .vendor_config = &vendor_cfg,
     };
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_ili9341(io, &panel_cfg, &panel),
                         TAG, "ILI9341 panel create failed");

@@ -9,6 +9,9 @@ typedef struct {
     u32 power_limit_mw;
     i16 temperature_limit_c;
     u16 humidity_limit_percent;
+    u16 period_s;
+    u8  en_mask;
+    u8  buzzer_node;
 } node_limits_t;
 
 typedef struct {
@@ -18,13 +21,13 @@ typedef struct {
     u32 energy_wh;
     i16 temperature_c;
     u16 humidity_percent;
-    u8 status;
+    u8  status;
 } node_snapshot_t;
 
 typedef struct {
     node_snapshot_t sample;
-    node_limits_t limits;
-    u8 published_status;
+    node_limits_t   limits;
+    u8              published_status;
 } node_state_t;
 
 void node_state_init(node_state_t *state);

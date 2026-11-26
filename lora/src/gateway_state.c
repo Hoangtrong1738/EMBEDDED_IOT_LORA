@@ -2,10 +2,17 @@
 
 #include <string.h>
 
-void gateway_state_init(gateway_state_t *state, uint32_t now_ms)
+uint32_t gateway_state_offline_timeout_ms(uint16_t period_s)
+{
+    uint32_t dyn = (uint32_t)period_s * 2500U;
+    return (dyn > GW_OFFLINE_MIN_MS) ? dyn : GW_OFFLINE_MIN_MS;
+}
+
+void gateway_state_init(gateway_state_t *state, bool provisioned, uint32_t now_ms)
 {
     if (state == NULL) return;
     memset(state, 0, sizeof(*state));
+    state->provisioned = provisioned;
     state->last_seen_ms = now_ms;
     state->last_heartbeat_ms = now_ms;
 }
@@ -16,26 +23,29 @@ gw_sequence_result_t gateway_state_on_telemetry(gateway_state_t *state,
 {
     gw_sequence_result_t result = gw_accept_sequence(&state->rx, sequence);
     if (result == GW_SEQUENCE_STALE) return result;
+    state->provisioned = true;
     state->last_seen_ms = now_ms;
     state->has_seen_node = true;
     return result;
 }
 
-bool gateway_state_online(const gateway_state_t *state, uint32_t now_ms)
+bool gateway_state_online(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms)
 {
-    return state != NULL && state->has_seen_node &&
-           (uint32_t)(now_ms - state->last_seen_ms) < GW_OFFLINE_TIMEOUT_MS;
+    if (state == NULL || !state->has_seen_node) return false;
+    return (uint32_t)(now_ms - state->last_seen_ms) < gateway_state_offline_timeout_ms(period_s);
 }
 
-bool gateway_state_offline_due(const gateway_state_t *state, uint32_t now_ms)
+bool gateway_state_offline_due(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms)
 {
-    return state != NULL && !gateway_state_online(state, now_ms) &&
-           (uint32_t)(now_ms - state->last_seen_ms) >= GW_OFFLINE_TIMEOUT_MS;
+    if (state == NULL || !state->provisioned || gateway_state_online(state, period_s, now_ms)) {
+        return false;
+    }
+    return (uint32_t)(now_ms - state->last_seen_ms) >= gateway_state_offline_timeout_ms(period_s);
 }
 
 bool gateway_state_heartbeat_due(const gateway_state_t *state, uint32_t now_ms)
 {
-    return state != NULL &&
+    return state != NULL && state->provisioned &&
            (uint32_t)(now_ms - state->last_heartbeat_ms) >= GW_HEARTBEAT_PERIOD_MS;
 }
 
@@ -51,8 +61,11 @@ bool gateway_state_accept_heartbeat(gateway_state_t *state, uint16_t sequence,
                                     uint32_t now_ms)
 {
     if (state == NULL || !state->heartbeat_waiting ||
-        sequence != state->heartbeat_sequence) return false;
+        sequence != state->heartbeat_sequence) {
+        return false;
+    }
     state->heartbeat_waiting = false;
+    state->provisioned = true;
     state->last_seen_ms = now_ms;
     state->has_seen_node = true;
     return true;
@@ -60,8 +73,10 @@ bool gateway_state_accept_heartbeat(gateway_state_t *state, uint16_t sequence,
 
 uint16_t gateway_state_queue_config(gateway_state_t *state)
 {
+    if (state == NULL) return 0U;
     state->config_sequence = ++state->control_sequence;
     state->config_pending = true;
+    state->config_synced = false;
     return state->config_sequence;
 }
 
@@ -77,7 +92,10 @@ bool gateway_state_accept_config_ack(gateway_state_t *state,
                                      uint16_t sequence)
 {
     if (state == NULL || !state->config_pending ||
-        sequence != state->config_sequence) return false;
+        sequence != state->config_sequence) {
+        return false;
+    }
     state->config_pending = false;
+    state->config_synced = true;
     return true;
 }

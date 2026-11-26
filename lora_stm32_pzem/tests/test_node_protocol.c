@@ -21,6 +21,9 @@ int main(void)
     frame[11] = 0x80U; frame[12] = 0x84U; frame[13] = 0x1EU; /* 2000000 mW */
     frame[15] = 60U;
     frame[17] = 90U;
+    frame[19] = 30U; frame[20] = 0U; /* period_s = 30 */
+    frame[21] = 0x15U;               /* en_mask = V | W | H */
+    frame[22] = 0U;                  /* buzzer_node = 0 */
     {
         const u16 crc = crc16_modbus(frame, NODE_CONFIG_FRAME_SIZE - 2U);
         frame[NODE_CONFIG_FRAME_SIZE - 2U] = (u8)crc;
@@ -34,6 +37,9 @@ int main(void)
     assert(config.power_limit_mw == 2000000U);
     assert(config.temp_limit == 60);
     assert(config.hum_limit == 90U);
+    assert(config.period_s == 30U);
+    assert(config.en_mask == 0x15U);
+    assert(config.buzzer_node == 0U);
 
     frame[NODE_CONFIG_FRAME_SIZE - 1U] ^= 1U;
     assert(!lora_decode_config(frame, NODE_CONFIG_FRAME_SIZE, &config));

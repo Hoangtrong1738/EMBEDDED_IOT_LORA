@@ -5,69 +5,170 @@
 
 #include "board_config.h"
 #include "driver/gpio.h"
-#include "driver/uart.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "gateway_alarm.h"
 #include "gateway_protocol.h"
 #include "gateway_state.h"
-#include "gateway_alarm.h"
+#include "gw_hmi_uart.h"
 #include "gw_limits.h"
+#include "gw_net_mqtt.h"
+#include "gw_nvs.h"
 #include "lora.h"
 
-#define ACK_PACKET_SIZE        4U
-#define RADIO_QUEUE_LENGTH     8U
-#define CONTROL_QUEUE_LENGTH   8U
-#define UART_QUEUE_LENGTH      8U
-#define CONFIG_RETRY_MS     5000U
-#define CONTROL_RESPONSE_WINDOW_MS 100U
+#define ACK_PACKET_SIZE            4U
+#define APP_QUEUE_LENGTH           24U
+#define CONTROL_QUEUE_LENGTH       16U
+#define CONFIG_RETRY_ONLINE_MS     3000U
+#define CONFIG_RETRY_OFFLINE_MS    15000U
+#define POST_TLM_CONFIG_DELAY_MS   60U
+#define CONTROL_RESPONSE_WINDOW_MS 250U
+#define HMI_TIME_RESYNC_MS         300000U /* Dong bo lai gio RTC noi HMI moi 5 phut */
 
 static const char *TAG = "gateway";
 
 typedef enum {
-    RADIO_EVENT_TELEMETRY,
-    RADIO_EVENT_CONFIG_ACK,
-    RADIO_EVENT_HEARTBEAT_ACK,
-} radio_event_type_t;
+    APP_EV_TELEMETRY = 0,
+    APP_EV_CONFIG_ACK,
+    APP_EV_HEARTBEAT_ACK,
+    APP_EV_HMI_SYNC,
+    APP_EV_HMI_SET_LIMITS,
+    APP_EV_HMI_SET_NET,
+    APP_EV_HMI_SET_WIFI,
+    APP_EV_HMI_WIFI_SCAN,
+    APP_EV_MQTT_CONFIG,
+    APP_EV_NET_CHANGED,
+} app_event_type_t;
 
 typedef struct {
-    radio_event_type_t type;
-    gw_telemetry_t telemetry;
-    uint16_t sequence;
-    uint8_t status;
-    int rssi;
-    float snr;
-} radio_event_t;
+    app_event_type_t type;
+    uint8_t          node_id;
+    gw_telemetry_t   telemetry;
+    uint16_t         sequence;
+    uint8_t          status;
+    int              rssi;
+    float            snr;
+    gw_limits_t      limits;
+    gw_limits_patch_t patch;
+    gw_net_mode_t    net_mode;
+    bool             mqtt_en;
+    bool             gw_bz;
+    gw_hmi_net_action_t net_action;
+    char             ssid[33];
+    char             pass[65];
+} app_event_t;
 
 typedef enum {
-    RADIO_CONTROL_CONFIG,
+    RADIO_CONTROL_CONFIG = 0,
     RADIO_CONTROL_HEARTBEAT,
 } radio_control_type_t;
 
 typedef struct {
     radio_control_type_t type;
-    uint16_t sequence;
-    gw_limits_t limits;
+    uint8_t              node_id;
+    uint16_t             sequence;
+    uint16_t             pre_delay_ms;
+    gw_limits_t          limits;
 } radio_control_t;
 
-typedef struct {
-    gw_telemetry_t telemetry;
-} uart_frame_event_t;
-
-static QueueHandle_t s_radio_events;
-static QueueHandle_t s_radio_controls;
-static QueueHandle_t s_uart_frames;
-static TaskHandle_t s_radio_task;
-static bool s_uart_ready;
+static QueueHandle_t s_app_events = NULL;
+static QueueHandle_t s_radio_controls = NULL;
+static TaskHandle_t s_radio_task = NULL;
 
 static uint32_t now_ms(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+static void post_app_event(const app_event_t *ev)
+{
+    if (s_app_events != NULL && ev != NULL) {
+        if (xQueueSend(s_app_events, ev, pdMS_TO_TICKS(20)) != pdTRUE) {
+            ESP_LOGW(TAG, "App event queue full; dropped type=%d", (int)ev->type);
+        }
+    }
+}
+
+/* =========================================================================
+ * Callbacks from HMI UART2 & MQTT tasks -> posted to single-owner process task
+ * ========================================================================= */
+static void cb_hmi_sync(void)
+{
+    app_event_t ev = { .type = APP_EV_HMI_SYNC };
+    post_app_event(&ev);
+}
+
+static void cb_hmi_set_limits(uint8_t node_id, const gw_limits_t *limits)
+{
+    app_event_t ev = {
+        .type = APP_EV_HMI_SET_LIMITS,
+        .node_id = node_id,
+        .limits = *limits,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_hmi_set_net(gw_net_mode_t mode, bool mqtt_en, bool gw_bz, gw_hmi_net_action_t action)
+{
+    app_event_t ev = {
+        .type = APP_EV_HMI_SET_NET,
+        .net_mode = mode,
+        .mqtt_en = mqtt_en,
+        .gw_bz = gw_bz,
+        .net_action = action,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_hmi_set_wifi(const char *ssid, const char *pass)
+{
+    app_event_t ev = { .type = APP_EV_HMI_SET_WIFI };
+    strlcpy(ev.ssid, ssid, sizeof(ev.ssid));
+    strlcpy(ev.pass, pass ? pass : "", sizeof(ev.pass));
+    post_app_event(&ev);
+}
+
+static void cb_hmi_wifi_scan(void)
+{
+    app_event_t ev = { .type = APP_EV_HMI_WIFI_SCAN };
+    post_app_event(&ev);
+}
+
+static void cb_wifi_scan_done(const gw_wifi_ap_t *aps, uint8_t count)
+{
+    if (count == 0U || aps == NULL) {
+        (void)gw_hmi_send_ap(0U, 0U, 0, "--");
+    } else {
+        for (uint8_t i = 0; i < count; ++i) {
+            (void)gw_hmi_send_ap(i, count, aps[i].rssi, aps[i].ssid);
+        }
+    }
+    (void)gw_hmi_send_ack("WIFISCAN", count, 0U);
+}
+
+static void cb_mqtt_config(uint8_t node_id, const gw_limits_patch_t *patch)
+{
+    app_event_t ev = {
+        .type = APP_EV_MQTT_CONFIG,
+        .node_id = node_id,
+        .patch = *patch,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_net_changed(void)
+{
+    app_event_t ev = { .type = APP_EV_NET_CHANGED };
+    post_app_event(&ev);
+}
+
+/* =========================================================================
+ * LoRa Radio Task (Core 0, high priority)
+ * ========================================================================= */
 static void IRAM_ATTR lora_dio0_isr(void *argument)
 {
     BaseType_t higher_priority_task_woken = pdFALSE;
@@ -94,31 +195,6 @@ static esp_err_t init_dio0_interrupt(void)
     return gpio_isr_handler_add(LORA_DIO0_PIN, lora_dio0_isr, NULL);
 }
 
-static esp_err_t init_gateway_uart(void)
-{
-    const uart_config_t config = {
-        .baud_rate = GATEWAY_UART_BAUD_RATE,
-        .data_bits = UART_DATA_8_BITS,
-        .parity = UART_PARITY_DISABLE,
-        .stop_bits = UART_STOP_BITS_1,
-        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
-        .source_clk = UART_SCLK_DEFAULT,
-    };
-    esp_err_t error = uart_driver_install(UART_NUM_0, 256U, 512U, 0U, NULL, 0U);
-    if (error != ESP_OK) return error;
-
-    error = uart_param_config(UART_NUM_0, &config);
-    if (error == ESP_OK) {
-        error = uart_set_pin(UART_NUM_0, GATEWAY_UART_TX_PIN,
-                             GATEWAY_UART_RX_PIN,
-                             UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    }
-    if (error != ESP_OK) {
-        (void)uart_driver_delete(UART_NUM_0);
-    }
-    return error;
-}
-
 static void init_radio(void)
 {
     lora_set_frequency(433000000L);
@@ -136,11 +212,22 @@ static void send_control(const radio_control_t *control)
     uint8_t frame[GW_CONFIG_FRAME_SIZE];
     size_t length = 0U;
     if (control->type == RADIO_CONTROL_CONFIG) {
-        length = gw_encode_config(frame, sizeof(frame), control->sequence,
-                                  &control->limits);
+        length = gw_encode_config(frame, sizeof(frame), control->node_id,
+                                  control->sequence, &control->limits);
+        ESP_LOGI(TAG, "LoRa TX 0xC1 -> Node %u seq=%u (per=%us V=%u A=%.1f W=%u T=%u H=%u mask=0x%02X bzN=%u)",
+                 (unsigned)control->node_id, (unsigned)control->sequence,
+                 (unsigned)control->limits.period_s, (unsigned)control->limits.volt_max,
+                 (double)control->limits.amp_max_x10 / 10.0, (unsigned)control->limits.watt_max,
+                 (unsigned)control->limits.temp_max, (unsigned)control->limits.hum_max,
+                 (unsigned)control->limits.en_mask, (unsigned)control->limits.buzzer_node);
+        char d[80];
+        snprintf(d, sizeof(d), "LoRa TX 0xC1 N%u seq=%u V=%u bzN=%u",
+                 (unsigned)control->node_id, (unsigned)control->sequence,
+                 (unsigned)control->limits.volt_max, (unsigned)control->limits.buzzer_node);
+        (void)gw_hmi_send_dbg(d);
     } else if (control->type == RADIO_CONTROL_HEARTBEAT) {
-        length = gw_encode_heartbeat(frame, sizeof(frame), GW_MSG_HEARTBEAT,
-                                     control->sequence);
+        length = gw_encode_heartbeat(frame, sizeof(frame), control->node_id,
+                                     GW_MSG_HEARTBEAT, control->sequence);
     }
     if (length > 0U) {
         lora_send_packet(frame, (int)length);
@@ -148,103 +235,61 @@ static void send_control(const radio_control_t *control)
     }
 }
 
-static void gateway_uart_task(void *argument)
-{
-    uart_frame_event_t event;
-    gw_rx_state_t forwarded = {0};
-    (void)argument;
-
-    for (;;) {
-        if (xQueueReceive(s_uart_frames, &event, portMAX_DELAY) != pdTRUE) continue;
-        if (gw_accept_sequence(&forwarded, event.telemetry.seq) != GW_SEQUENCE_NEW) {
-            ESP_LOGD(TAG, "Skipped duplicate or stale UART frame seq=%u",
-                     (unsigned)event.telemetry.seq);
-            continue;
-        }
-
-        char line[96];
-        const gw_telemetry_t *telemetry = &event.telemetry;
-        const int line_length = snprintf(
-            line, sizeof(line), "TLM,%u,%u,%u,%lu,%lu,%lu,%d,%u,0x%02X\r\n",
-            (unsigned)telemetry->node_id, (unsigned)telemetry->seq,
-            (unsigned)telemetry->voltage_v,
-            (unsigned long)telemetry->current_ma,
-            (unsigned long)telemetry->power_mw,
-            (unsigned long)telemetry->energy_wh,
-            (int)telemetry->temperature_c,
-            (unsigned)telemetry->humidity_percent,
-            (unsigned)telemetry->status);
-        if (line_length < 0 || (size_t)line_length >= sizeof(line)) {
-            ESP_LOGE(TAG, "Failed to format UART0 telemetry seq=%u",
-                     (unsigned)telemetry->seq);
-            continue;
-        }
-
-        const int written = uart_write_bytes(UART_NUM_0, line,
-                                             (size_t)line_length);
-        if (written != line_length) {
-            ESP_LOGE(TAG, "UART0 telemetry forwarding incomplete: %d/%d",
-                     written, line_length);
-        }
-    }
-}
-
 static void receive_radio_frame(void)
 {
     uint8_t packet[64];
     const int length = lora_receive_packet(packet, sizeof(packet));
-    radio_event_t event = {0};
+    app_event_t ev = {0};
 
     if (length <= 0) {
         lora_receive();
         return;
     }
-    if (gw_decode_packet(packet, (size_t)length, &event.telemetry)) {
+
+    if (gw_decode_packet(packet, (size_t)length, &ev.telemetry)) {
         uint8_t ack[ACK_PACKET_SIZE] = {
-            GW_PACKET_MAGIC, event.telemetry.node_id,
-            (uint8_t)event.telemetry.seq,
-            (uint8_t)(event.telemetry.seq >> 8U),
+            GW_PACKET_MAGIC,
+            ev.telemetry.node_id,
+            (uint8_t)ev.telemetry.seq,
+            (uint8_t)(ev.telemetry.seq >> 8U),
         };
-        event.type = RADIO_EVENT_TELEMETRY;
-        event.rssi = lora_packet_rssi();
-        event.snr = lora_packet_snr();
-        if (s_uart_ready) {
-            const uart_frame_event_t uart_event = {
-                .telemetry = event.telemetry,
-            };
-            if (xQueueSend(s_uart_frames, &uart_event, 0U) != pdTRUE) {
-                ESP_LOGW(TAG, "UART queue full; dropping telemetry seq=%u",
-                         (unsigned)uart_event.telemetry.seq);
-            }
-        }
+        ev.type = APP_EV_TELEMETRY;
+        ev.node_id = ev.telemetry.node_id;
+        ev.rssi = lora_packet_rssi();
+        ev.snr = lora_packet_snr();
+
+        /* Tra ACK LoRa ngay lap tuc truoc khi day sang hang doi xu ly */
         lora_send_packet(ack, sizeof(ack));
         lora_receive();
-        (void)xQueueSend(s_radio_events, &event, 0U);
+        (void)xQueueSend(s_app_events, &ev, 0U);
         return;
     }
+
     {
         gw_control_ack_t ack;
-        if (gw_decode_control_ack(packet, (size_t)length,
-                                  GW_MSG_CONFIG_ACK, &ack)) {
-            event.type = RADIO_EVENT_CONFIG_ACK;
-            event.sequence = ack.seq;
-            event.status = ack.status;
-            (void)xQueueSend(s_radio_events, &event, 0U);
+        if (gw_decode_control_ack(packet, (size_t)length, GW_MSG_CONFIG_ACK, &ack)) {
+            ev.type = APP_EV_CONFIG_ACK;
+            ev.node_id = ack.node_id;
+            ev.sequence = ack.seq;
+            ev.status = ack.status;
+            (void)xQueueSend(s_app_events, &ev, 0U);
             lora_receive();
             return;
         }
     }
+
     {
-        gw_heartbeat_t heartbeat;
-        if (gw_decode_heartbeat(packet, (size_t)length,
-                                GW_MSG_HEARTBEAT_ACK, &heartbeat)) {
-            event.type = RADIO_EVENT_HEARTBEAT_ACK;
-            event.sequence = heartbeat.seq;
-            (void)xQueueSend(s_radio_events, &event, 0U);
+        gw_heartbeat_t hb;
+        if (gw_decode_heartbeat(packet, (size_t)length, GW_MSG_HEARTBEAT_ACK, &hb)) {
+            ev.type = APP_EV_HEARTBEAT_ACK;
+            ev.node_id = hb.node_id;
+            ev.sequence = hb.seq;
+            (void)xQueueSend(s_app_events, &ev, 0U);
             lora_receive();
             return;
         }
     }
+
     ESP_LOGW(TAG, "Rejected LoRa frame length=%d", length);
     lora_receive();
 }
@@ -255,139 +300,538 @@ static void gateway_radio_task(void *argument)
     (void)argument;
     if (!lora_init()) {
         ESP_LOGE(TAG, "SX127x init failed");
+        (void)gw_hmi_send_dbg("LoRa SX1278 init FAIL");
         vTaskDelete(NULL);
         return;
     }
     init_radio();
-    ESP_LOGI(TAG, "LoRa ready: 433 MHz SF7 BW125 CR4/5 DIO0 GPIO%d",
+    ESP_LOGI(TAG, "LoRa ready: 433 MHz SF7 BW125 CR4/5 DIO0 GPIO%d (4-Node)",
              LORA_DIO0_PIN);
+    (void)gw_hmi_send_dbg("LoRa SX1278 ready 433MHz");
 
     for (;;) {
         TickType_t receive_window = pdMS_TO_TICKS(20U);
-        if (xQueueReceive(s_radio_controls, &control, 0U) == pdTRUE) {
+        if (!lora_received() && xQueueReceive(s_radio_controls, &control, 0U) == pdTRUE) {
+            if (control.pre_delay_ms > 0U) {
+                /* Doi Node STM32 xu ly xong telemetry ACK va on dinh o che do RX_CONTINUOUS */
+                vTaskDelay(pdMS_TO_TICKS(control.pre_delay_ms));
+                if (lora_received()) {
+                    receive_radio_frame();
+                }
+            }
             send_control(&control);
-            /* Do not transmit two control frames back-to-back: the node needs
-             * enough airtime to send its ACK before the next gateway TX. */
             receive_window = pdMS_TO_TICKS(CONTROL_RESPONSE_WINDOW_MS);
+            const uint32_t wait_start = now_ms();
+            while ((uint32_t)(now_ms() - wait_start) < CONTROL_RESPONSE_WINDOW_MS) {
+                const uint32_t elapsed = (uint32_t)(now_ms() - wait_start);
+                const uint32_t rem = CONTROL_RESPONSE_WINDOW_MS - elapsed;
+                const uint32_t slice = (rem < 25U) ? rem : 25U;
+                (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(slice));
+                if (lora_received()) {
+                    receive_radio_frame();
+                    break;
+                }
+            }
+            continue;
         }
         (void)ulTaskNotifyTake(pdTRUE, receive_window);
         if (lora_received()) receive_radio_frame();
     }
 }
 
-static void queue_config(const gateway_state_t *state, const gw_limits_t *limits)
+/* =========================================================================
+ * Gateway Coordinator Task (4 Nodes + HMI UART2 + MQTT + Alarm)
+ * ========================================================================= */
+static void queue_lora_config(uint8_t node_id, const gateway_state_t *st,
+                              const gw_limits_t *lim, uint16_t pre_delay_ms)
 {
-    radio_control_t control = {.type = RADIO_CONTROL_CONFIG, .limits = *limits};
-    if (gateway_state_config_pending(state, &control.sequence))
+    radio_control_t control = {
+        .type = RADIO_CONTROL_CONFIG,
+        .node_id = node_id,
+        .pre_delay_ms = pre_delay_ms,
+        .limits = *lim,
+    };
+    if (gateway_state_config_pending(st, &control.sequence)) {
         (void)xQueueSend(s_radio_controls, &control, 0U);
+    }
+}
+
+static void update_aggregate_alarm(const gateway_state_t nodes[GW_NODE_COUNT],
+                                   const gw_limits_t limits[GW_NODE_COUNT],
+                                   bool gw_buzzer_en, uint32_t now)
+{
+    static uint8_t s_prev_state = 0xFFU;
+    bool any_online = false;
+    uint8_t combined_alerts = 0U;
+    for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+        if (gateway_state_online(&nodes[i], limits[i].period_s, now)) {
+            any_online = true;
+            combined_alerts |= nodes[i].last_alert_mask;
+        }
+    }
+    const bool sound = gateway_alarm_should_sound(any_online, combined_alerts, gw_buzzer_en);
+    const uint8_t cur_state = (uint8_t)((any_online ? 1U : 0U) |
+                                        (combined_alerts ? 2U : 0U) |
+                                        (gw_buzzer_en ? 4U : 0U) |
+                                        (sound ? 8U : 0U));
+    if (cur_state != s_prev_state) {
+        s_prev_state = cur_state;
+        char d[80];
+        snprintf(d, sizeof(d), "ALM on=%u mask=0x%02X bzGW=%u bzN1=%u -> IO3=%u",
+                 any_online ? 1U : 0U, (unsigned)combined_alerts,
+                 gw_buzzer_en ? 1U : 0U, (unsigned)limits[0].buzzer_node,
+                 sound ? 1U : 0U);
+        (void)gw_hmi_send_dbg(d);
+    }
+    gateway_alarm_update(any_online, combined_alerts, gw_buzzer_en, now);
+}
+
+static void push_net_to_hmi(void)
+{
+    gw_net_status_t net;
+    gw_net_get_status(&net);
+    gateway_alarm_set_net_connected(net.wifi_ok || net.g4_ok, now_ms());
+    (void)gw_hmi_send_net(&net);
+}
+
+static void apply_node_limits(gw_nvs_config_t *cfg,
+                              gateway_state_t nodes[GW_NODE_COUNT],
+                              uint8_t node_id,
+                              const gw_limits_t *new_limits,
+                              const char *src,
+                              uint32_t now,
+                              uint32_t *last_net_tx_ms)
+{
+    if (!gw_node_id_valid(node_id) || new_limits == NULL) return;
+    const uint8_t idx = (uint8_t)(node_id - 1U);
+    gw_limits_t clean = *new_limits;
+    gw_limits_clamp(&clean);
+
+    const bool prev_gw_bz = cfg->gw_buzzer_en;
+    cfg->limits[idx] = clean;
+    cfg->gw_buzzer_en = (clean.buzzer != 0U);
+    const bool gw_bz_changed = (cfg->gw_buzzer_en != prev_gw_bz);
+
+    for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+        cfg->limits[i].buzzer = cfg->gw_buzzer_en ? 1U : 0U;
+    }
+
+    (void)gw_nvs_save_limits(node_id, &cfg->limits[idx]);
+    if (gw_bz_changed) {
+        for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+            if (i != idx) {
+                (void)gw_nvs_save_limits((uint8_t)(i + 1U), &cfg->limits[i]);
+            }
+        }
+        (void)gw_nvs_save_net(cfg->net_mode, cfg->mqtt_en, cfg->gw_buzzer_en);
+    }
+    gw_net_apply_settings(cfg->net_mode, cfg->mqtt_en, cfg->gw_buzzer_en);
+
+    if (nodes[idx].has_telemetry) {
+        nodes[idx].last_alert_mask = gw_alert_mask_with_limits(
+            &nodes[idx].last_telemetry, &cfg->limits[idx]);
+    }
+    update_aggregate_alarm(nodes, cfg->limits, cfg->gw_buzzer_en, now);
+
+    /* Luon danh dau config_pending (ke ca Node 02..04 chua len song) de dong bo ngay khi co song.
+     * Neu Node da provisioned thi phat ngay goi LoRa 0xC1 xuong Node STM32. */
+    (void)gateway_state_queue_config(&nodes[idx]);
+    if (nodes[idx].provisioned) {
+        queue_lora_config(node_id, &nodes[idx], &cfg->limits[idx], 0U);
+        nodes[idx].last_config_send_ms = now;
+    }
+
+    ESP_LOGI(TAG, "Applied limits [%s] Node %u: per=%us V=%u A=%.1f W=%u T=%u H=%u mask=0x%02X bzN=%u bzGW=%u",
+             src ? src : "gw", (unsigned)node_id,
+             (unsigned)cfg->limits[idx].period_s, (unsigned)cfg->limits[idx].volt_max,
+             (double)cfg->limits[idx].amp_max_x10 / 10.0, (unsigned)cfg->limits[idx].watt_max,
+             (unsigned)cfg->limits[idx].temp_max, (unsigned)cfg->limits[idx].hum_max,
+             (unsigned)cfg->limits[idx].en_mask, (unsigned)cfg->limits[idx].buzzer_node,
+             (unsigned)cfg->limits[idx].buzzer);
+
+    /* Dong bo nguoc lai HMI & Node-RED (config_state retained) */
+    (void)gw_hmi_send_lim(node_id, &cfg->limits[idx]);
+    gw_net_publish_config_state(node_id, &cfg->limits[idx], src, false);
+    if (gw_bz_changed) {
+        for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+            if (i != idx) {
+                (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg->limits[i]);
+                gw_net_publish_config_state((uint8_t)(i + 1U), &cfg->limits[i],
+                                            src, nodes[i].config_synced);
+            }
+        }
+        push_net_to_hmi();
+        if (last_net_tx_ms != NULL) *last_net_tx_ms = now;
+    }
+}
+
+static void push_time_to_hmi(uint32_t now, uint32_t *last_time_tx_ms)
+{
+    int64_t epoch = 0;
+    if (gw_net_get_unix_time(&epoch)) {
+        if (gw_hmi_send_time(epoch) == ESP_OK && last_time_tx_ms != NULL) {
+            *last_time_tx_ms = now;
+        }
+    }
 }
 
 static void gateway_process_task(void *argument)
 {
-    gateway_state_t state;
-    gw_limits_t limits;
-    radio_event_t event;
-    uint32_t last_config_send = 0U;
-    bool previous_online = false;
-    bool offline_announced = false;
-    uint8_t last_alert_mask = 0U;
-    (void)argument;
+    gw_nvs_config_t cfg = *(const gw_nvs_config_t *)argument;
+    gateway_state_t nodes[GW_NODE_COUNT];
+    app_event_t ev;
+    uint32_t last_net_tx_ms = 0U;
+    uint32_t last_time_tx_ms = 0U;
+    bool prev_mqtt_ok = false;
+    bool time_pushed_once = false;
 
-    gateway_state_init(&state, now_ms());
-    gw_limits_defaults(&limits);
-    (void)gateway_state_queue_config(&state);
-    gateway_alarm_update(false, 0U, limits.buzzer != 0U, now_ms());
+    const uint32_t boot_ms = now_ms();
+    for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+        /* Node 01 mac dinh co phan cung thuc; Node 02..04 tu kich hoat khi co goi LoRa */
+        gateway_state_init(&nodes[i], (i == 0U), boot_ms);
+        /* Moi Node khi len song lan dau se tu dong nhan cau hinh NVS tu Gateway */
+        (void)gateway_state_queue_config(&nodes[i]);
+    }
+    gateway_alarm_update(false, 0U, cfg.gw_buzzer_en, boot_ms);
 
     for (;;) {
         const uint32_t now = now_ms();
-        if (xQueueReceive(s_radio_events, &event, pdMS_TO_TICKS(100U)) == pdTRUE) {
-            if (event.type == RADIO_EVENT_TELEMETRY) {
-                const gw_sequence_result_t result = gateway_state_on_telemetry(
-                    &state, event.telemetry.seq, now);
-                if (result == GW_SEQUENCE_NEW) {
-                    last_alert_mask = gw_alert_mask_with_limits(
-                        &event.telemetry, &limits);
-                    gateway_alarm_update(true, last_alert_mask,
-                                         limits.buzzer != 0U, now);
+        if (xQueueReceive(s_app_events, &ev, pdMS_TO_TICKS(100U)) == pdTRUE) {
+            switch (ev.type) {
+            case APP_EV_TELEMETRY: {
+                const uint8_t idx = (uint8_t)(ev.node_id - 1U);
+                const bool was_seen = nodes[idx].has_seen_node;
+                const bool was_online = gateway_state_online(&nodes[idx], cfg.limits[idx].period_s, now);
+                const bool seq_reset = nodes[idx].rx.has_sequence &&
+                                       (ev.telemetry.seq <= 2U && nodes[idx].rx.last_sequence > 2U);
+                const bool wdg_reset = (ev.telemetry.status & GW_STM_ST_WDG_RESET) != 0U;
+
+                const gw_sequence_result_t res = gateway_state_on_telemetry(
+                    &nodes[idx], ev.telemetry.seq, now);
+                if (res == GW_SEQUENCE_NEW) {
+                    nodes[idx].has_telemetry = true;
+                    nodes[idx].last_telemetry = ev.telemetry;
+                    nodes[idx].last_rssi = ev.rssi;
+                    nodes[idx].last_snr = ev.snr;
+                    nodes[idx].last_alert_mask = gw_alert_mask_with_limits(
+                        &ev.telemetry, &cfg.limits[idx]);
+
+                    (void)gw_hmi_send_tlm(&ev.telemetry, ev.rssi, ev.snr);
+                    {
+                        static uint8_t s_prev_raw_st[GW_NODE_COUNT] = { 0xFFU, 0xFFU, 0xFFU, 0xFFU };
+                        if (ev.telemetry.status != s_prev_raw_st[idx]) {
+                            s_prev_raw_st[idx] = ev.telemetry.status;
+                            char d[56];
+                            snprintf(d, sizeof(d), "Node %u raw_st=0x%02X (overV=%u)",
+                                     (unsigned)ev.node_id, (unsigned)ev.telemetry.status,
+                                     (ev.telemetry.status & GW_STM_ST_OVER_VOLTAGE) ? 1U : 0U);
+                            (void)gw_hmi_send_dbg(d);
+                        }
+                    }
+                    gw_net_publish_telemetry(&ev.telemetry, ev.rssi, ev.snr);
+                    update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+
+                    /* Tu dong re-sync cau hinh NVS khi Node moi khoi dong / reboot / reconnect */
+                    if (!was_seen || !was_online || seq_reset || wdg_reset) {
+                        nodes[idx].config_synced = false;
+                        if (!nodes[idx].config_pending) {
+                            (void)gateway_state_queue_config(&nodes[idx]);
+                            ESP_LOGI(TAG, "Node %u boot/reconnect (seq=%u) -> queued NVS config sync",
+                                     (unsigned)ev.node_id, (unsigned)ev.telemetry.seq);
+                        }
+                    } else if (!nodes[idx].config_synced && !nodes[idx].config_pending) {
+                        (void)gateway_state_queue_config(&nodes[idx]);
+                    }
+
+                    /* Cua so vang sau telemetry ACK: STM32 chac chan dang o RX_CONTINUOUS -> gui 0xC1 ngay! */
+                    if (gateway_state_config_pending(&nodes[idx], NULL)) {
+                        queue_lora_config(ev.node_id, &nodes[idx], &cfg.limits[idx],
+                                          POST_TLM_CONFIG_DELAY_MS);
+                        nodes[idx].last_config_send_ms = now;
+                    }
                 }
-            } else if (event.type == RADIO_EVENT_CONFIG_ACK &&
-                       event.status == GW_REPLY_OK) {
-                (void)gateway_state_accept_config_ack(&state, event.sequence);
-            } else if (event.type == RADIO_EVENT_HEARTBEAT_ACK) {
-                (void)gateway_state_accept_heartbeat(&state, event.sequence, now);
+                break;
+            }
+
+            case APP_EV_CONFIG_ACK: {
+                if (gw_node_id_valid(ev.node_id) && ev.status == GW_REPLY_OK) {
+                    const uint8_t idx = (uint8_t)(ev.node_id - 1U);
+                    if (gateway_state_accept_config_ack(&nodes[idx], ev.sequence)) {
+                        char d[48];
+                        snprintf(d, sizeof(d), "LoRa RX 0xC2 N%u ACK OK seq=%u",
+                                 (unsigned)ev.node_id, (unsigned)ev.sequence);
+                        (void)gw_hmi_send_dbg(d);
+                        ESP_LOGI(TAG, "LoRa RX 0xC2 <- Node %u ACKed config seq=%u",
+                                 (unsigned)ev.node_id, (unsigned)ev.sequence);
+                        (void)gw_hmi_send_ack("NODESYNC", ev.node_id, 0U);
+                        gw_net_publish_config_state(ev.node_id, &cfg.limits[idx], "node", true);
+                    }
+                }
+                break;
+            }
+
+            case APP_EV_HEARTBEAT_ACK: {
+                if (gw_node_id_valid(ev.node_id)) {
+                    const uint8_t idx = (uint8_t)(ev.node_id - 1U);
+                    (void)gateway_state_accept_heartbeat(&nodes[idx], ev.sequence, now);
+                }
+                break;
+            }
+
+            case APP_EV_HMI_SYNC: {
+                push_net_to_hmi();
+                last_net_tx_ms = now;
+                push_time_to_hmi(now, &last_time_tx_ms);
+                if (gw_net_get_unix_time(NULL)) {
+                    time_pushed_once = true;
+                }
+                for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+                    const uint8_t nid = (uint8_t)(i + 1U);
+                    (void)gw_hmi_send_lim(nid, &cfg.limits[i]);
+                    if (nodes[i].has_telemetry &&
+                        gateway_state_online(&nodes[i], cfg.limits[i].period_s, now)) {
+                        (void)gw_hmi_send_tlm(&nodes[i].last_telemetry,
+                                              nodes[i].last_rssi, nodes[i].last_snr);
+                    } else if (nodes[i].provisioned &&
+                               gateway_state_offline_due(&nodes[i], cfg.limits[i].period_s, now)) {
+                        (void)gw_hmi_send_off(nid);
+                    }
+                    if (nodes[i].config_synced) {
+                        (void)gw_hmi_send_ack("NODESYNC", nid, 0U);
+                    }
+                }
+                (void)gw_hmi_send_ack("SYNC", 0U, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_SET_LIMITS: {
+                if (!gw_node_id_valid(ev.node_id)) break;
+                apply_node_limits(&cfg, nodes, ev.node_id, &ev.limits, "hmi",
+                                  now, &last_net_tx_ms);
+                (void)gw_hmi_send_ack("SET", ev.node_id, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_SET_NET: {
+                const bool mute_req = (ev.net_action == GW_HMI_NET_ACTION_MUTE_BUZZER);
+                const bool prev_bz = cfg.gw_buzzer_en;
+                cfg.net_mode = ev.net_mode;
+                cfg.mqtt_en = ev.mqtt_en;
+                cfg.gw_buzzer_en = mute_req ? false : ev.gw_bz;
+                const bool unmute_req = (!mute_req && cfg.gw_buzzer_en && !prev_bz);
+                for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+                    cfg.limits[i].buzzer = cfg.gw_buzzer_en ? 1U : 0U;
+                    if (mute_req) {
+                        /* Bam TAT COI tren man hinh -> tat luon coi Node STM32 (PC14) */
+                        cfg.limits[i].buzzer_node = 0U;
+                    } else if (unmute_req) {
+                        /* Bam BAT lai nut COI tong tren Trang chu -> bat lai ca coi Node STM32 (PC14) */
+                        cfg.limits[i].buzzer_node = 1U;
+                    }
+                    if (mute_req || unmute_req || cfg.gw_buzzer_en != prev_bz) {
+                        (void)gw_nvs_save_limits((uint8_t)(i + 1U), &cfg.limits[i]);
+                        if (mute_req || unmute_req) {
+                            (void)gateway_state_queue_config(&nodes[i]);
+                            if (nodes[i].provisioned) {
+                                queue_lora_config((uint8_t)(i + 1U), &nodes[i],
+                                                  &cfg.limits[i], 0U);
+                                nodes[i].last_config_send_ms = now;
+                            }
+                        }
+                        (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg.limits[i]);
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                                                    "hmi", nodes[i].config_synced);
+                    }
+                }
+                (void)gw_nvs_save_net(cfg.net_mode, cfg.mqtt_en, cfg.gw_buzzer_en);
+                gw_net_apply_settings(cfg.net_mode, cfg.mqtt_en, cfg.gw_buzzer_en);
+                if (ev.net_action == GW_HMI_NET_ACTION_RECONNECT_WIFI) {
+                    gw_net_request_wifi_reconnect();
+                } else if (ev.net_action == GW_HMI_NET_ACTION_RESET_4G) {
+                    gw_net_request_4g_reset();
+                }
+                update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+                push_net_to_hmi();
+                last_net_tx_ms = now;
+                (void)gw_hmi_send_ack("NETSET", 0U, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_SET_WIFI: {
+                strlcpy(cfg.wifi_ssid, ev.ssid, sizeof(cfg.wifi_ssid));
+                strlcpy(cfg.wifi_pass, ev.pass, sizeof(cfg.wifi_pass));
+                if (cfg.net_mode == GW_NET_MODE_OFF || cfg.net_mode == GW_NET_MODE_4G) {
+                    cfg.net_mode = GW_NET_MODE_WIFI;
+                    (void)gw_nvs_save_net(cfg.net_mode, cfg.mqtt_en, cfg.gw_buzzer_en);
+                }
+                (void)gw_nvs_save_wifi(cfg.wifi_ssid, cfg.wifi_pass);
+                gw_net_set_wifi_credentials(cfg.wifi_ssid, cfg.wifi_pass);
+                push_net_to_hmi();
+                last_net_tx_ms = now;
+                (void)gw_hmi_send_ack("WIFISET", 0U, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_WIFI_SCAN: {
+                gw_net_request_wifi_scan();
+                break;
+            }
+
+            case APP_EV_MQTT_CONFIG: {
+                if (!gw_node_id_valid(ev.node_id) || ev.patch.field_mask == 0U) break;
+                const uint8_t idx = (uint8_t)(ev.node_id - 1U);
+                gw_limits_t merged = cfg.limits[idx];
+                gw_limits_apply_patch(&merged, &ev.patch);
+                /* Luon ap dung & day 0xC1 xuong Node khi nhan lenh live tu Node-RED
+                 * (ke ca khi giong NVS de nguoi dung co the bam Luu ep dong bo lai Node). */
+                apply_node_limits(&cfg, nodes, ev.node_id, &merged, "web",
+                                  now, &last_net_tx_ms);
+                break;
+            }
+
+            case APP_EV_NET_CHANGED: {
+                gw_net_status_t ns;
+                gw_net_get_status(&ns);
+                gateway_alarm_set_net_connected(ns.wifi_ok || ns.g4_ok, now);
+                (void)gw_hmi_send_net(&ns);
+                last_net_tx_ms = now;
+                if (!time_pushed_once && gw_net_get_unix_time(NULL)) {
+                    push_time_to_hmi(now, &last_time_tx_ms);
+                    time_pushed_once = true;
+                }
+                if (ns.mqtt_ok && !prev_mqtt_ok) {
+                    /* Dong bo cau hinh hien tai trong NVS len Node-RED qua config_state */
+                    for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                                                    "gw", nodes[i].config_synced);
+                    }
+                }
+                prev_mqtt_ok = ns.mqtt_ok;
+                break;
+            }
+
+            default:
+                break;
             }
         }
 
-        if (gateway_state_heartbeat_due(&state, now)) {
-            radio_control_t control = {
-                .type = RADIO_CONTROL_HEARTBEAT,
-                .sequence = gateway_state_begin_heartbeat(&state, now),
-            };
-            (void)xQueueSend(s_radio_controls, &control, 0U);
-        }
-        if (gateway_state_config_pending(&state, NULL) &&
-            (uint32_t)(now - last_config_send) >= CONFIG_RETRY_MS) {
-            queue_config(&state, &limits);
-            last_config_send = now;
-        }
-        {
-            const bool online = gateway_state_online(&state, now);
-            if (online != previous_online) {
-                ESP_LOGI(TAG, "Node 1 is %s", online ? "ONLINE" : "OFFLINE");
-                gateway_alarm_update(online, last_alert_mask,
-                                     limits.buzzer != 0U, now);
-                offline_announced = !online;
-                previous_online = online;
-            } else if (!online && !offline_announced &&
-                       gateway_state_offline_due(&state, now)) {
-                ESP_LOGI(TAG, "Node 1 is OFFLINE");
-                gateway_alarm_update(false, last_alert_mask,
-                                     limits.buzzer != 0U, now);
-                offline_announced = true;
+        /* Heartbeat, config retry & online/offline supervision cho 4 Node */
+        bool alarm_dirty = false;
+        for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+            const uint8_t node_id = (uint8_t)(i + 1U);
+            const bool online = gateway_state_online(&nodes[i], cfg.limits[i].period_s, now);
+
+            if (gateway_state_heartbeat_due(&nodes[i], now)) {
+                radio_control_t ctrl = {
+                    .type = RADIO_CONTROL_HEARTBEAT,
+                    .node_id = node_id,
+                    .sequence = gateway_state_begin_heartbeat(&nodes[i], now),
+                    .pre_delay_ms = 0U,
+                };
+                (void)xQueueSend(s_radio_controls, &ctrl, 0U);
+            }
+            if (nodes[i].provisioned && gateway_state_config_pending(&nodes[i], NULL)) {
+                const uint32_t retry_ms = online ? CONFIG_RETRY_ONLINE_MS
+                                                 : CONFIG_RETRY_OFFLINE_MS;
+                if ((uint32_t)(now - nodes[i].last_config_send_ms) >= retry_ms) {
+                    queue_lora_config(node_id, &nodes[i], &cfg.limits[i], 0U);
+                    nodes[i].last_config_send_ms = now;
+                }
+            }
+
+            if (online != nodes[i].previous_online) {
+                char msg[40];
+                ESP_LOGI(TAG, "Node %u is %s", (unsigned)node_id, online ? "ONLINE" : "OFFLINE");
+                snprintf(msg, sizeof(msg), "Node %u %s", (unsigned)node_id, online ? "ONLINE" : "OFFLINE");
+                (void)gw_hmi_send_dbg(msg);
+                if (!online) {
+                    (void)gw_hmi_send_off(node_id);
+                }
+                nodes[i].offline_announced = !online;
+                nodes[i].previous_online = online;
+                alarm_dirty = true;
+            } else if (!online && !nodes[i].offline_announced &&
+                       gateway_state_offline_due(&nodes[i], cfg.limits[i].period_s, now)) {
+                char msg[40];
+                ESP_LOGI(TAG, "Node %u is OFFLINE", (unsigned)node_id);
+                snprintf(msg, sizeof(msg), "Node %u OFFLINE (boot timeout)", (unsigned)node_id);
+                (void)gw_hmi_send_dbg(msg);
+                (void)gw_hmi_send_off(node_id);
+                nodes[i].offline_announced = true;
+                alarm_dirty = true;
             }
         }
+        if (alarm_dirty) {
+            update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+        }
+
+        /* Gui NET dinh ky moi 2.5s giu lien ket voi HMI (tranh timeout 10s) */
+        if ((uint32_t)(now - last_net_tx_ms) >= GATEWAY_HMI_NET_PERIOD_MS) {
+            push_net_to_hmi();
+            last_net_tx_ms = now;
+        }
+
+        /* Dong bo gio RTC noi sang HMI ngay khi SNTP san sang va dinh ky moi 5 phut */
+        if (gw_net_get_unix_time(NULL) &&
+            (!time_pushed_once || (uint32_t)(now - last_time_tx_ms) >= HMI_TIME_RESYNC_MS)) {
+            push_time_to_hmi(now, &last_time_tx_ms);
+            time_pushed_once = true;
+        }
+
         gateway_alarm_tick(now);
     }
 }
 
 void app_main(void)
 {
-    const esp_err_t uart_error = init_gateway_uart();
-    s_uart_ready = uart_error == ESP_OK;
-    if (!s_uart_ready) {
-        ESP_LOGE(TAG, "UART0 forwarding unavailable: %s",
-                 esp_err_to_name(uart_error));
-    }
+    static gw_nvs_config_t s_boot_cfg;
+
+    ESP_ERROR_CHECK(gw_nvs_init());
+    ESP_ERROR_CHECK(gw_nvs_load(&s_boot_cfg));
 
     const esp_err_t alarm_error = gateway_alarm_init();
     if (alarm_error != ESP_OK) {
-        ESP_LOGE(TAG, "LED/buzzer startup failed: %s",
-                 esp_err_to_name(alarm_error));
+        ESP_LOGE(TAG, "LED/buzzer startup failed: %s", esp_err_to_name(alarm_error));
     }
 
-    /* Start independent forwarding and radio/link supervision tasks. */
-    s_radio_events = xQueueCreate(RADIO_QUEUE_LENGTH, sizeof(radio_event_t));
+    s_app_events = xQueueCreate(APP_QUEUE_LENGTH, sizeof(app_event_t));
     s_radio_controls = xQueueCreate(CONTROL_QUEUE_LENGTH, sizeof(radio_control_t));
-    s_uart_frames = xQueueCreate(UART_QUEUE_LENGTH, sizeof(uart_frame_event_t));
-    if (s_radio_events == NULL || s_radio_controls == NULL ||
-        s_uart_frames == NULL) {
+    if (s_app_events == NULL || s_radio_controls == NULL) {
         ESP_LOGE(TAG, "Gateway queue allocation failed");
         return;
     }
-    if (s_uart_ready &&
-        xTaskCreate(gateway_uart_task, "gateway_uart", 3072U, NULL, 4U,
-                    NULL) != pdPASS) {
-        ESP_LOGE(TAG, "UART task creation failed; forwarding disabled");
-        s_uart_ready = false;
+
+    const gw_hmi_callbacks_t hmi_cb = {
+        .on_sync = cb_hmi_sync,
+        .on_set_limits = cb_hmi_set_limits,
+        .on_set_net = cb_hmi_set_net,
+        .on_set_wifi = cb_hmi_set_wifi,
+        .on_wifi_scan = cb_hmi_wifi_scan,
+    };
+    const esp_err_t hmi_err = gw_hmi_uart_start(&hmi_cb);
+    if (hmi_err != ESP_OK) {
+        ESP_LOGE(TAG, "HMI UART2 startup failed: %s", esp_err_to_name(hmi_err));
     }
+
+    const gw_net_callbacks_t net_cb = {
+        .on_mqtt_config = cb_mqtt_config,
+        .on_net_changed = cb_net_changed,
+        .on_wifi_scan_done = cb_wifi_scan_done,
+    };
+    const esp_err_t net_err = gw_net_start(&s_boot_cfg, &net_cb);
+    if (net_err != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi/MQTT startup failed: %s", esp_err_to_name(net_err));
+    }
+
     if (xTaskCreatePinnedToCore(gateway_radio_task, "gateway_radio", 4096U,
                                 NULL, 5U, &s_radio_task, 0) != pdPASS ||
-        xTaskCreatePinnedToCore(gateway_process_task, "gateway_process", 4096U,
-                                NULL, 4U, NULL, 0) != pdPASS) {
+        xTaskCreatePinnedToCore(gateway_process_task, "gateway_process", 5120U,
+                                &s_boot_cfg, 4U, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "Gateway task creation failed");
         return;
     }
     if (init_dio0_interrupt() != ESP_OK) {
         ESP_LOGW(TAG, "DIO0 interrupt unavailable; 20 ms radio fallback active");
     }
+    ESP_LOGI(TAG, "ESP32-S3 LoRa Gateway started (4-Node + UART2 HMI + Wi-Fi/MQTT)");
 }

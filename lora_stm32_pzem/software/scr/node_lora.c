@@ -12,23 +12,32 @@
 #include "node_lora.h"
 #include "node_board_config.h"
 #include "node_state.h"
+#include "pzem004t.h"
 #include "spi.h"
 #include "usart.h"
 
-#define NODE_ACK_TIMEOUT_MS       1500U
-#define NODE_TX_PERIOD_MS        10000U
-#define NODE_SENSOR_PERIOD_MS     1000U
-#define NODE_DHT_START_LOW_MS       20U
-#define NODE_DHT_CAPTURE_TIMEOUT_MS 10U
-#define NODE_ALARM_FAST_BLINK_MS   300U
-#define NODE_LINK_BLINK_MS         300U
-#define NODE_ALARM_DHT_BLINK_MS  1000U
-#define NODE_ALARM_UPDATE_MS       20U
-#define NODE_RX_BUFFER_SIZE         32U
+#define NODE_ACK_TIMEOUT_MS         1500U
+#define NODE_TX_PERIOD_MS          10000U
+#define NODE_SENSOR_PERIOD_MS       1000U
+#define NODE_DHT_PERIOD_MS          2000U
+#define NODE_PZEM_ADDR              0x01U
+#define NODE_PZEM_FAIL_LIMIT           3U
+#define NODE_DHT_START_LOW_MS         20U
+#define NODE_DHT_CAPTURE_TIMEOUT_MS   10U
+#define NODE_ALARM_FAST_BLINK_MS     300U
+#define NODE_LINK_BLINK_MS           700U
+#define NODE_ALARM_DHT_BLINK_MS     1000U
+#define NODE_ALARM_UPDATE_MS          20U
+#define NODE_RX_BUFFER_SIZE           32U
+
+/* USART1 (PA9/PA10, 9600 baud) danh rieng cho PZEM-004T Modbus RTU.
+ * Khong in chuoi debug ASCII len huart1 de tranh nhieu khung Modbus. */
+#define NODE_UART_LOG_ENABLED          0
 
 enum { TX_REASON_PERIODIC = 1U, TX_REASON_STATE_CHANGE = 2U };
 
 static LoRa node_radio;
+static PZEM_t node_pzem;
 static node_state_t node_state;
 static SemaphoreHandle_t state_mutex;
 static QueueHandle_t tx_queue;
@@ -40,22 +49,34 @@ static uint8_t gateway_connected;
 
 static void uart_log(const char *message)
 {
+#if NODE_UART_LOG_ENABLED
     (void)HAL_UART_Transmit(&huart1, (uint8_t *)message,
                             (uint16_t)strlen(message), 1000U);
+#else
+    (void)message;
+#endif
 }
 
-static void set_leds(uint8_t acknowledged, uint8_t status)
+static void update_buzzer(uint8_t status, uint8_t buzzer_node_en)
+{
+#if NODE_BUZZER_ENABLED
+    const uint8_t active = (uint8_t)(buzzer_node_en != 0U &&
+                                     (status & ST_OVER_ANY_MASK) != 0U);
+    HAL_GPIO_WritePin(NODE_BUZZER_PORT, NODE_BUZZER_PIN,
+                      active ? NODE_BUZZER_ACTIVE_STATE
+                             : NODE_BUZZER_IDLE_STATE);
+#else
+    (void)status;
+    (void)buzzer_node_en;
+#endif
+}
+
+static void set_leds(uint8_t acknowledged, uint8_t status, uint8_t buzzer_node_en)
 {
     HAL_GPIO_WritePin(NODE_LED_LINK_PORT, NODE_LED_LINK_PIN,
                       acknowledged ? NODE_LED_ACTIVE_STATE
                                    : NODE_LED_IDLE_STATE);
-#if NODE_BUZZER_ENABLED
-    HAL_GPIO_WritePin(NODE_BUZZER_PORT, NODE_BUZZER_PIN,
-                      status != 0U ? NODE_BUZZER_ACTIVE_STATE
-                                   : NODE_BUZZER_IDLE_STATE);
-#else
-    (void)status;
-#endif
+    update_buzzer(status, buzzer_node_en);
 }
 
 static void set_radio_init_fault(uint8_t fault)
@@ -115,11 +136,12 @@ static void update_system_led(uint8_t connected, TickType_t now,
                               TickType_t *last_toggle, uint8_t *led_on,
                               uint8_t *blink_started)
 {
-    if (connected) {
+    /* LED PC15: nhap nhay 700ms khi ket noi thanh cong voi Gateway, tat han khi mat ket noi */
+    if (!connected) {
         *blink_started = 0U;
-        *led_on = 1U;
+        *led_on = 0U;
         HAL_GPIO_WritePin(NODE_LED_SYSTEM_PORT, NODE_LED_SYSTEM_PIN,
-                          NODE_LED_ACTIVE_STATE);
+                          NODE_LED_IDLE_STATE);
     } else if (*blink_started == 0U) {
         *blink_started = 1U;
         *last_toggle = now;
@@ -172,18 +194,18 @@ static void create_telemetry_packet(lora_data_pkt_t *packet)
     (void)xSemaphoreGive(state_mutex);
 
     memset(packet, 0, sizeof(*packet));
-    packet->magic = PKT_MAGIC;
+    packet->magic   = PKT_MAGIC;
     packet->node_id = Node_ID;
-    packet->seq = packet_sequence++;
-    packet->volt = sample.voltage_v;
-    packet->mA = sample.current_ma;
-    packet->pwr = sample.power_mw;
-    packet->Wh = sample.energy_wh;
-    packet->temp = sample.temperature_c;
-    packet->hum = sample.humidity_percent;
-    packet->status = sample.status;
-    packet->crc16 = crc16_modbus((const u8 *)packet,
-                                 (u8)(sizeof(*packet) - sizeof(packet->crc16)));
+    packet->seq     = packet_sequence++;
+    packet->volt    = sample.voltage_v;
+    packet->mA      = sample.current_ma;
+    packet->pwr     = sample.power_mw;
+    packet->Wh      = sample.energy_wh;
+    packet->temp    = sample.temperature_c;
+    packet->hum     = sample.humidity_percent;
+    packet->status  = sample.status;
+    packet->crc16   = crc16_modbus((const u8 *)packet,
+                                   (u8)(sizeof(*packet) - sizeof(packet->crc16)));
 }
 
 static void transmit_control(const uint8_t *frame, uint8_t length)
@@ -200,22 +222,41 @@ static void handle_config(const uint8_t *frame, uint8_t length)
     node_limits_t limits;
     uint8_t reply[NODE_CONTROL_REPLY_SIZE];
     uint8_t changed;
+    uint8_t status;
+    uint8_t buzzer_node_en;
 
     if (!lora_decode_config(frame, length, &command)) return;
-    limits.voltage_limit_v = command.voltage_limit;
-    limits.current_limit_ma = command.current_limit_ma;
-    limits.power_limit_mw = command.power_limit_mw;
-    limits.temperature_limit_c = command.temp_limit;
+    limits.voltage_limit_v        = command.voltage_limit;
+    limits.current_limit_ma       = command.current_limit_ma;
+    limits.power_limit_mw         = command.power_limit_mw;
+    limits.temperature_limit_c    = command.temp_limit;
     limits.humidity_limit_percent = command.hum_limit;
+    limits.period_s               = command.period_s;
+    limits.en_mask                = command.en_mask;
+    limits.buzzer_node            = command.buzzer_node;
+
     (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
     node_state_apply_limits(&node_state, &limits);
-    changed = node_state_evaluate(&node_state);
+    changed        = node_state_evaluate(&node_state);
+    gateway_connected = 1U;
+    status         = node_state.sample.status;
+    buzzer_node_en = node_state.limits.buzzer_node;
     (void)xSemaphoreGive(state_mutex);
-    if (changed) queue_telemetry(TX_REASON_STATE_CHANGE);
+
+    /* Cap nhat LED & coi PC14 ngay lap tuc khi nhan lenh cau hinh */
+    set_leds(1U, status, buzzer_node_en);
+    xTaskNotifyGive(monitor_task_handle);
+
+    /* Cho 35ms de Gateway kip thoat lora_send_packet() va chuyen sang RX_CONTINUOUS truoc khi phat 0xC2 */
+    vTaskDelay(pdMS_TO_TICKS(35U));
     transmit_control(reply, lora_encode_control_reply(reply, sizeof(reply),
                                                        MSG_NODE_CONFIG_ACK,
                                                        command.seq,
                                                        NODE_REPLY_OK));
+    if (changed) {
+        vTaskDelay(pdMS_TO_TICKS(80U));
+        queue_telemetry(TX_REASON_STATE_CHANGE);
+    }
     uart_log("Node limits updated\r\n");
 }
 
@@ -224,6 +265,11 @@ static void handle_heartbeat(const uint8_t *frame, uint8_t length)
     node_heartbeat_t heartbeat;
     uint8_t reply[NODE_HEARTBEAT_FRAME_SIZE];
     if (!lora_decode_heartbeat(frame, length, MSG_NODE_HEARTBEAT, &heartbeat)) return;
+    (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
+    gateway_connected = 1U;
+    (void)xSemaphoreGive(state_mutex);
+    xTaskNotifyGive(monitor_task_handle);
+    vTaskDelay(pdMS_TO_TICKS(35U));
     transmit_control(reply, lora_encode_heartbeat(reply, sizeof(reply),
                                                    MSG_NODE_HEARTBEAT_ACK,
                                                    heartbeat.seq));
@@ -250,10 +296,13 @@ static uint8_t wait_for_ack(uint16_t expected_sequence)
     uint8_t frame[NODE_RX_BUFFER_SIZE];
     const TickType_t start = xTaskGetTickCount();
     const TickType_t timeout = pdMS_TO_TICKS(NODE_ACK_TIMEOUT_MS);
+    const TickType_t poll_slice = pdMS_TO_TICKS(50U);
     LoRa_startReceiving(&node_radio);
     while ((xTaskGetTickCount() - start) < timeout) {
-        TickType_t elapsed = xTaskGetTickCount() - start;
-        (void)ulTaskNotifyTake(pdTRUE, timeout - elapsed);
+        const TickType_t elapsed = xTaskGetTickCount() - start;
+        const TickType_t remain = timeout - elapsed;
+        const TickType_t wait_ticks = (remain < poll_slice) ? remain : poll_slice;
+        (void)ulTaskNotifyTake(pdTRUE, wait_ticks);
         {
             const uint8_t length = LoRa_receive(&node_radio, frame, sizeof(frame));
             if (length > 0U && process_received_frame(frame, length,
@@ -303,20 +352,46 @@ static void dht_task(void *argument)
         node_state_update_dht(&node_state, valid, (i16)data.temp, data.hum);
         (void)xSemaphoreGive(state_mutex);
         xTaskNotifyGive(monitor_task_handle);
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(NODE_SENSOR_PERIOD_MS));
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(NODE_DHT_PERIOD_MS));
     }
 }
 
 static void power_task(void *argument)
 {
     TickType_t wake = xTaskGetTickCount();
+    uint8_t consecutive_fails = NODE_PZEM_FAIL_LIMIT;
     (void)argument;
+
+    PZEM_Init(&node_pzem, &huart1, NODE_PZEM_ADDR);
+
     for (;;) {
-        (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
-        /* Placeholder until the real meter is fitted: zero is valid data. */
-        node_state_update_power(&node_state, 0U, 0U, 0U, 0U, 1U);
-        (void)xSemaphoreGive(state_mutex);
-        xTaskNotifyGive(monitor_task_handle);
+        if (PZEM_ReadAll(&node_pzem)) {
+            const float v   = PZEM_Voltage(&node_pzem);
+            const float a   = PZEM_Current(&node_pzem);
+            const float w   = PZEM_Power(&node_pzem);
+            const float kwh = PZEM_Energy(&node_pzem);
+
+            const u16 volt_v    = (v > 0.0f)   ? (u16)(v + 0.5f) : 0U;
+            const u32 curr_ma   = (a > 0.0f)   ? (u32)(a * 1000.0f + 0.5f) : 0U;
+            const u32 pwr_mw    = (w > 0.0f)   ? (u32)(w * 1000.0f + 0.5f) : 0U;
+            const u32 energy_wh = (kwh > 0.0f) ? (u32)(kwh * 1000.0f + 0.5f) : 0U;
+
+            consecutive_fails = 0U;
+            (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
+            node_state_update_power(&node_state, volt_v, curr_ma, pwr_mw, energy_wh, 1U);
+            (void)xSemaphoreGive(state_mutex);
+            xTaskNotifyGive(monitor_task_handle);
+        } else {
+            if (consecutive_fails < NODE_PZEM_FAIL_LIMIT) {
+                consecutive_fails++;
+            }
+            if (consecutive_fails >= NODE_PZEM_FAIL_LIMIT) {
+                (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
+                node_state_update_power(&node_state, 0U, 0U, 0U, 0U, 0U);
+                (void)xSemaphoreGive(state_mutex);
+                xTaskNotifyGive(monitor_task_handle);
+            }
+        }
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(NODE_SENSOR_PERIOD_MS));
     }
 }
@@ -336,14 +411,18 @@ static void monitor_task(void *argument)
         uint8_t status;
         uint8_t radio_fault;
         uint8_t connected;
+        uint16_t period_s;
+        uint8_t buzzer_node_en;
 
         (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(NODE_ALARM_UPDATE_MS));
         const TickType_t now = xTaskGetTickCount();
         (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
-        changed = node_state_evaluate(&node_state);
-        status = node_state.sample.status;
-        radio_fault = radio_init_fault;
-        connected = gateway_connected;
+        changed        = node_state_evaluate(&node_state);
+        status         = node_state.sample.status;
+        radio_fault    = radio_init_fault;
+        connected      = gateway_connected;
+        period_s       = node_state.limits.period_s;
+        buzzer_node_en = node_state.limits.buzzer_node;
         (void)xSemaphoreGive(state_mutex);
 
         update_system_led((uint8_t)(connected && !radio_fault), now,
@@ -352,10 +431,13 @@ static void monitor_task(void *argument)
         update_alarm_led(status, radio_fault, (uint8_t)!connected, now,
                          &last_led_toggle, &active_led_interval,
                          &alarm_led_on);
+        update_buzzer(status, buzzer_node_en);
 
         if (changed) queue_telemetry(TX_REASON_STATE_CHANGE);
-        if ((TickType_t)(now - last_periodic) >=
-            pdMS_TO_TICKS(NODE_TX_PERIOD_MS)) {
+        const uint32_t tx_period_ms = (period_s >= 1U)
+                                          ? ((uint32_t)period_s * 1000U)
+                                          : NODE_TX_PERIOD_MS;
+        if ((TickType_t)(now - last_periodic) >= pdMS_TO_TICKS(tx_period_ms)) {
             last_periodic = now;
             queue_telemetry(TX_REASON_PERIODIC);
         }
@@ -367,36 +449,45 @@ static void radio_task(void *argument)
     uint8_t frame[NODE_RX_BUFFER_SIZE];
     uint8_t reason;
     (void)argument;
-    set_leds(0U, 0U);
+    set_leds(0U, 0U, 0U);
     while (!radio_init()) {
         set_radio_init_fault(1U);
         uart_log("SX127x init failed\r\n");
         vTaskDelay(pdMS_TO_TICKS(2000U));
     }
     set_radio_init_fault(0U);
-    uart_log("Node 1 offline monitor ready\r\n");
+    uart_log("Node 1 ready\r\n");
 
     for (;;) {
         if (xQueueReceive(tx_queue, &reason, 0U) == pdTRUE) {
             lora_data_pkt_t packet;
             node_snapshot_t sample;
             uint8_t acknowledged;
-            char message[112];
+            uint8_t buzzer_node_en;
             (void)reason;
             create_telemetry_packet(&packet);
             acknowledged = send_with_ack(&packet);
             (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
             gateway_connected = acknowledged;
             node_state_snapshot(&node_state, &sample);
+            buzzer_node_en = node_state.limits.buzzer_node;
             (void)xSemaphoreGive(state_mutex);
-            set_leds(acknowledged, sample.status);
-            (void)snprintf(message, sizeof(message),
-                           "TX seq=%u T=%dC H=%u%% status=0x%02X %s\r\n",
-                           packet.seq, packet.temp, packet.hum, packet.status,
-                           acknowledged ? "ACK" : "NO_ACK");
-            uart_log(message);
+            set_leds(acknowledged, sample.status, buzzer_node_en);
+            xTaskNotifyGive(monitor_task_handle);
+#if NODE_UART_LOG_ENABLED
+            {
+                char message[112];
+                (void)snprintf(message, sizeof(message),
+                               "TX seq=%u T=%dC H=%u%% status=0x%02X %s\r\n",
+                               packet.seq, packet.temp, packet.hum, packet.status,
+                               acknowledged ? "ACK" : "NO_ACK");
+                uart_log(message);
+            }
+#endif
         }
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50U)) > 0U) {
+        /* Cho DIO0 ngat ngay lap tuc + fallback poll moi 50ms tranh treo RxDone */
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50U));
+        {
             const uint8_t length = LoRa_receive(&node_radio, frame, sizeof(frame));
             if (length > 0U) (void)process_received_frame(frame, length, 0xFFFFU);
         }
@@ -424,7 +515,7 @@ uint8_t node_init(void)
                     tskIDLE_PRIORITY + 2U, &monitor_task_handle) != pdPASS ||
         xTaskCreate(dht_task, "dht", 192U, 0,
                     tskIDLE_PRIORITY + 2U, 0) != pdPASS ||
-        xTaskCreate(power_task, "power", 160U, 0,
+        xTaskCreate(power_task, "power", 224U, 0,
                     tskIDLE_PRIORITY + 1U, 0) != pdPASS ||
         xTaskCreate(radio_task, "radio", 512U, 0,
                     tskIDLE_PRIORITY + 3U, &radio_task_handle) != pdPASS) return 0U;

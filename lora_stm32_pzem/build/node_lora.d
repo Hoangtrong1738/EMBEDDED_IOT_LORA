@@ -41,7 +41,8 @@ build/node_lora.o: software/scr/node_lora.c \
  hardware/lora/inc/LoRa.h Core/Inc/main.h software/inc/lora_data.h \
  software/inc/types.h software/inc/node_lora.h \
  software/inc/node_board_config.h software/inc/node_state.h \
- software/inc/lora_data.h Core/Inc/spi.h Core/Inc/usart.h
+ software/inc/lora_data.h hardware/pzem/inc/pzem004t.h Core/Inc/spi.h \
+ Core/Inc/usart.h
 Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h:
 Core/Inc/FreeRTOSConfig.h:
 Middlewares/Third_Party/FreeRTOS/Source/include/projdefs.h:
@@ -94,5 +95,6 @@ software/inc/node_lora.h:
 software/inc/node_board_config.h:
 software/inc/node_state.h:
 software/inc/lora_data.h:
+hardware/pzem/inc/pzem004t.h:
 Core/Inc/spi.h:
 Core/Inc/usart.h:

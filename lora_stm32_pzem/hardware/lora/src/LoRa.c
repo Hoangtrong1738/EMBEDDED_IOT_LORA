@@ -469,8 +469,10 @@ uint8_t LoRa_receive(LoRa* _LoRa, uint8_t* data, uint8_t length)
         return bytesToRead;
     }
 
-    /* No packet */
-    LoRa_gotoMode(_LoRa, LORA_MODE_RX_CONTINUOUS);
+    /* No packet: chi ghi lai REG_OP_MODE neu khong o san RX_CONTINUOUS de khong pha goi dang thu */
+    if (_LoRa->current_mode != LORA_MODE_RX_CONTINUOUS) {
+        LoRa_gotoMode(_LoRa, LORA_MODE_RX_CONTINUOUS);
+    }
     return 0;
 }
 

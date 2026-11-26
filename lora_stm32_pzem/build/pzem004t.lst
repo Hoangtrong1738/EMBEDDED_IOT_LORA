@@ -1,4 +1,4 @@
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 1
 
 
    1              		.cpu cortex-m3
@@ -58,7 +58,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
   44              	.LBE2:
   11:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = 0xFFFF;
   45              		.loc 1 11 14 view .LVU6
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 2
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 2
 
 
   46 0008 4FF6FF70 		movw	r0, #65535
@@ -118,7 +118,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
   83              		.loc 1 17 21 view .LVU19
   84              	.LBE3:
   12:hardware/pzem/scr/pzem004t.c ****         crc ^= (uint16_t)data[i];
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 3
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 3
 
 
   85              		.loc 1 12 35 is_stmt 1 discriminator 2 view .LVU20
@@ -178,7 +178,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  126              	.LVL13:
  127              	.LFB66:
   25:hardware/pzem/scr/pzem004t.c **** 
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 4
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 4
 
 
   26:hardware/pzem/scr/pzem004t.c **** // Send command and receive response using direct register polling
@@ -238,7 +238,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  171              		.loc 1 36 15 view .LVU45
  172 0024 E4B2     		uxtb	r4, r4
  173 0026 8DF80640 		strb	r4, [sp, #6]
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 5
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 5
 
 
   37:hardware/pzem/scr/pzem004t.c ****         (void)dummy;
@@ -298,7 +298,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
   58:hardware/pzem/scr/pzem004t.c ****         printf("TX FAILED\r\n");
   59:hardware/pzem/scr/pzem004t.c **** #endif
   60:hardware/pzem/scr/pzem004t.c ****         return false;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 6
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 6
 
 
  204              		.loc 1 60 16 view .LVU57
@@ -358,7 +358,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  112:hardware/pzem/scr/pzem004t.c **** #endif
  113:hardware/pzem/scr/pzem004t.c ****         return false;
  114:hardware/pzem/scr/pzem004t.c ****     }
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 7
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 7
 
 
  115:hardware/pzem/scr/pzem004t.c ****     
@@ -418,7 +418,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  235              		.loc 1 70 17 is_stmt 0 view .LVU67
  236 0064 2B68     		ldr	r3, [r5]
   70:hardware/pzem/scr/pzem004t.c ****             recvBuffer[bytesReceived] = pzem->huart->Instance->DR;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 8
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 8
 
 
  237              		.loc 1 70 24 view .LVU68
@@ -478,7 +478,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  275              		.loc 1 102 28 discriminator 1 view .LVU84
  276 0094 97F90130 		ldrsb	r3, [r7, #1]
  277 0098 002B     		cmp	r3, #0
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 9
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 9
 
 
  278 009a 1BDB     		blt	.L24
@@ -538,7 +538,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
   72:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
  317              		.loc 1 72 13 is_stmt 1 view .LVU100
   72:hardware/pzem/scr/pzem004t.c ****             lastByteTime = HAL_GetTick();
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 10
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 10
 
 
  318              		.loc 1 72 26 is_stmt 0 view .LVU101
@@ -598,7 +598,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  133:hardware/pzem/scr/pzem004t.c **** // Initialize PZEM structure
  134:hardware/pzem/scr/pzem004t.c **** void PZEM_Init(PZEM_t *pzem, UART_HandleTypeDef *huart, uint8_t addr) {
  135:hardware/pzem/scr/pzem004t.c ****     pzem->huart = huart;
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 11
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 11
 
 
  136:hardware/pzem/scr/pzem004t.c ****     pzem->addr = addr;
@@ -658,7 +658,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  150:hardware/pzem/scr/pzem004t.c ****     
  151:hardware/pzem/scr/pzem004t.c ****     uint16_t crc = calculateCRC(command, 6);
  404              		.loc 1 151 5 is_stmt 1 view .LVU127
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 12
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 12
 
 
  405              		.loc 1 151 20 is_stmt 0 view .LVU128
@@ -718,7 +718,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  455              		@ args = 0, pretend = 0, frame = 0
  456              		@ frame_needed = 0, uses_anonymous_args = 0
  457              		@ link register save eliminated.
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 13
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 13
 
 
  135:hardware/pzem/scr/pzem004t.c ****     pzem->addr = addr;
@@ -778,7 +778,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  502              		.loc 1 160 5 is_stmt 1 view .LVU151
  503              		.loc 1 160 12 is_stmt 0 view .LVU152
  504 0002 00F10C01 		add	r1, r0, #12
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 14
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 14
 
 
  505 0006 FFF7FEFF 		bl	readRegisters
@@ -838,7 +838,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  554 0016 00BF     		.align	2
  555              	.L37:
  556 0018 00002041 		.word	1092616192
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 15
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 15
 
 
  557              		.cfi_endproc
@@ -898,7 +898,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  605              		.loc 1 175 18 view .LVU178
  606 001a 0249     		ldr	r1, .L41
  607 001c FFF7FEFF 		bl	__aeabi_fdiv
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 16
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 16
 
 
  608              	.LVL55:
@@ -958,7 +958,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  184:hardware/pzem/scr/pzem004t.c ****     return value / 10.0f;
  656              		.loc 1 184 5 view .LVU191
  657              		.loc 1 184 18 is_stmt 0 view .LVU192
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 17
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 17
 
 
  658 0012 43EA0040 		orr	r0, r3, r0, lsl #16
@@ -1018,7 +1018,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  707              		.loc 1 191 76 view .LVU204
  708 000c 007F     		ldrb	r0, [r0, #28]	@ zero_extendqisi2
  709              	.LVL65:
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 18
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 18
 
 
  710              		.loc 1 191 14 view .LVU205
@@ -1078,7 +1078,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  759              	.LVL71:
  199:hardware/pzem/scr/pzem004t.c ****     return value / 10.0f;
  760              		.loc 1 199 5 is_stmt 1 view .LVU217
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 19
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 19
 
 
  761              		.loc 1 199 18 is_stmt 0 view .LVU218
@@ -1138,7 +1138,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  811 000c FFF7FEFF 		bl	__aeabi_ui2f
  812              	.LVL78:
  813              		.loc 1 205 18 view .LVU230
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 20
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 20
 
 
  814 0010 0149     		ldr	r1, .L57
@@ -1198,7 +1198,7 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  861              		.loc 1 214 20 is_stmt 0 view .LVU241
  862 0012 0221     		movs	r1, #2
  863 0014 05A8     		add	r0, sp, #20
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 21
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 21
 
 
  864              	.LVL81:
@@ -1252,41 +1252,41 @@ ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 1
  907              		.file 9 "hardware/pzem/inc/pzem004t.h"
  908              		.file 10 "c:/Program Files (x86)/Arm GNU Toolchain arm-none-eabi/13.3 rel1/arm-none-eabi/include/s
  909              		.file 11 "Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal.h"
-ARM GAS  C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s 			page 22
+ARM GAS  C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s 			page 22
 
 
 DEFINED SYMBOLS
                             *ABS*:00000000 pzem004t.c
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:19     .text.calculateCRC:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:24     .text.calculateCRC:00000000 calculateCRC
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:120    .text.sendReceive:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:125    .text.sendReceive:00000000 sendReceive
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:356    .text.readRegisters:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:361    .text.readRegisters:00000000 readRegisters
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:444    .text.PZEM_Init:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:450    .text.PZEM_Init:00000000 PZEM_Init
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:483    .text.PZEM_ReadAll:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:489    .text.PZEM_ReadAll:00000000 PZEM_ReadAll
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:515    .text.PZEM_Voltage:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:521    .text.PZEM_Voltage:00000000 PZEM_Voltage
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:556    .text.PZEM_Voltage:00000018 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:561    .text.PZEM_Current:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:567    .text.PZEM_Current:00000000 PZEM_Current
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:614    .text.PZEM_Current:00000024 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:619    .text.PZEM_Power:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:625    .text.PZEM_Power:00000000 PZEM_Power
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:672    .text.PZEM_Power:00000024 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:677    .text.PZEM_Energy:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:683    .text.PZEM_Energy:00000000 PZEM_Energy
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:730    .text.PZEM_Energy:00000024 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:735    .text.PZEM_Frequency:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:741    .text.PZEM_Frequency:00000000 PZEM_Frequency
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:776    .text.PZEM_Frequency:00000018 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:781    .text.PZEM_PowerFactor:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:787    .text.PZEM_PowerFactor:00000000 PZEM_PowerFactor
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:822    .text.PZEM_PowerFactor:00000018 $d
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:827    .text.PZEM_ResetEnergy:00000000 $t
-C:\Users\Admin\AppData\Local\Temp\ccQHRbkF.s:833    .text.PZEM_ResetEnergy:00000000 PZEM_ResetEnergy
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:19     .text.calculateCRC:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:24     .text.calculateCRC:00000000 calculateCRC
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:120    .text.sendReceive:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:125    .text.sendReceive:00000000 sendReceive
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:356    .text.readRegisters:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:361    .text.readRegisters:00000000 readRegisters
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:444    .text.PZEM_Init:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:450    .text.PZEM_Init:00000000 PZEM_Init
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:483    .text.PZEM_ReadAll:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:489    .text.PZEM_ReadAll:00000000 PZEM_ReadAll
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:515    .text.PZEM_Voltage:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:521    .text.PZEM_Voltage:00000000 PZEM_Voltage
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:556    .text.PZEM_Voltage:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:561    .text.PZEM_Current:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:567    .text.PZEM_Current:00000000 PZEM_Current
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:614    .text.PZEM_Current:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:619    .text.PZEM_Power:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:625    .text.PZEM_Power:00000000 PZEM_Power
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:672    .text.PZEM_Power:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:677    .text.PZEM_Energy:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:683    .text.PZEM_Energy:00000000 PZEM_Energy
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:730    .text.PZEM_Energy:00000024 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:735    .text.PZEM_Frequency:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:741    .text.PZEM_Frequency:00000000 PZEM_Frequency
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:776    .text.PZEM_Frequency:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:781    .text.PZEM_PowerFactor:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:787    .text.PZEM_PowerFactor:00000000 PZEM_PowerFactor
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:822    .text.PZEM_PowerFactor:00000018 $d
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:827    .text.PZEM_ResetEnergy:00000000 $t
+C:\Users\Admin\AppData\Local\Temp\cc8TznsA.s:833    .text.PZEM_ResetEnergy:00000000 PZEM_ResetEnergy
 
 UNDEFINED SYMBOLS
 HAL_UART_Transmit

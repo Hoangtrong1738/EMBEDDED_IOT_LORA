@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -9,7 +10,8 @@ extern "C" {
 #endif
 
 #define HMI_NODE_COUNT          4U
-#define HMI_NODE_OFFLINE_MS     30000U
+#define HMI_WIFI_SCAN_MAX       5U
+#define HMI_NODE_OFFLINE_MS     20000U
 #define HMI_GW_TIMEOUT_MS       10000U
 
 /* Bitmask bat/tat va canh bao 5 nguong */
@@ -69,12 +71,12 @@ typedef enum {
 } hmi_net_action_t;
 
 typedef struct {
-    uint16_t period_s;      /* 1..3600 s, mac dinh 5 s */
+    uint16_t period_s;      /* 1..3600 s, mac dinh 10 s */
     uint16_t volt_max;      /* 200..300 V, mac dinh 250 V */
     uint16_t amp_max_x10;   /* 5..300 (0.5..30.0 A), mac dinh 100 (10.0 A) */
-    uint16_t watt_max;      /* 100..6000 W, mac dinh 2200 W */
-    uint16_t temp_max;      /* 20..100 C, mac dinh 50 C */
-    uint16_t hum_max;       /* 30..100 %, mac dinh 85 % */
+    uint16_t watt_max;      /* 100..6000 W, mac dinh 2000 W */
+    uint16_t temp_max;      /* 20..100 C, mac dinh 60 C */
+    uint16_t hum_max;       /* 30..100 %, mac dinh 90 % */
     uint8_t en_mask;        /* bit0..4 bat/tat tung nguong */
     uint8_t buzzer_node;    /* 0/1 coi tai Node */
     uint8_t buzzer_gw;      /* 0/1 coi tai Gateway */
@@ -97,6 +99,8 @@ typedef struct {
     bool has_rf;
     uint32_t last_rx_ms;
     hmi_node_limits_t limits;
+    bool config_synced;
+    bool gw_reported_offline;
     hmi_node_state_t state;
     uint8_t warn_mask;
     uint8_t alarm_mask;
@@ -118,6 +122,7 @@ typedef struct {
     char operator_name[24];
     uint32_t last_gw_rx_ms;
     bool gw_seen;
+    bool time_valid;
     hmi_net_state_t state;
 } hmi_net_info_t;
 
@@ -139,6 +144,18 @@ typedef struct {
     uint32_t revision;      /* Tang moi khi du lieu thay doi */
 } hmi_model_t;
 
+typedef struct {
+    char ssid[33];
+    int16_t rssi;
+} hmi_wifi_ap_t;
+
+typedef struct {
+    bool scanning;
+    uint8_t count;
+    uint32_t seq;
+    hmi_wifi_ap_t aps[HMI_WIFI_SCAN_MAX];
+} hmi_wifi_scan_t;
+
 /* Khoi tao mo hinh & mutex */
 esp_err_t hmi_model_init(void);
 
@@ -148,6 +165,7 @@ void hmi_limits_clamp(hmi_node_limits_t *lim);
 
 /* Lay ban sao an toan (thread-safe) de LVGL hien thi */
 void hmi_model_get_snapshot(hmi_model_t *out);
+uint32_t hmi_model_get_revision(void);
 
 /* Cap nhat tu ban tin UART2 Gateway -> HMI */
 void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
@@ -166,6 +184,12 @@ void hmi_model_apply_net(hmi_net_mode_t mode, hmi_net_active_t active,
                          uint32_t now_ms);
 
 void hmi_model_apply_ack(const char *cmd, uint8_t id, uint8_t err, uint32_t now_ms);
+void hmi_model_apply_node_offline(uint8_t node_id, uint32_t now_ms);
+void hmi_model_apply_time(int64_t epoch_sec, uint32_t now_ms);
+bool hmi_model_get_local_time(struct tm *out_tm);
+void hmi_model_begin_wifi_scan(bool demo_mode);
+void hmi_model_apply_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid, uint32_t now_ms);
+void hmi_model_get_wifi_scan(hmi_wifi_scan_t *out);
 
 /* Cap nhat cuc bo ngay khi nguoi dung thao tac tren giao dien */
 void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);

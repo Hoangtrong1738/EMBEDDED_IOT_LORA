@@ -1,8 +1,14 @@
 #include "hmi_model.h"
 
 #include <string.h>
+#include <sys/time.h>
+#include <time.h>
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+
+static const char *TAG = "hmi_model";
+#define HMI_MIN_VALID_EPOCH 1700000000LL
 
 static SemaphoreHandle_t s_mutex = NULL;
 static hmi_model_t s_model;
@@ -11,6 +17,7 @@ static bool s_has_backup = false;
 static uint32_t s_last_demo_ms = 0U;
 static uint32_t s_demo_step = 0U;
 static bool s_gw_was_lost = false;
+static hmi_wifi_scan_t s_wifi_scan = {0};
 
 static void lock_model(void)
 {
@@ -36,15 +43,21 @@ static uint16_t clamp_u16(uint16_t v, uint16_t lo, uint16_t hi)
 void hmi_limits_defaults(hmi_node_limits_t *lim)
 {
     if (lim == NULL) return;
-    lim->period_s = 5U;
+    lim->period_s = 10U;
     lim->volt_max = 250U;
     lim->amp_max_x10 = 100U;
-    lim->watt_max = 2200U;
-    lim->temp_max = 50U;
-    lim->hum_max = 85U;
+    lim->watt_max = 2000U;
+    lim->temp_max = 60U;
+    lim->hum_max = 90U;
     lim->en_mask = HMI_MASK_ALL;
     lim->buzzer_node = 1U;
     lim->buzzer_gw = 1U;
+}
+
+static uint32_t node_offline_timeout_ms(uint16_t period_s)
+{
+    const uint32_t dyn = (uint32_t)period_s * 2500U;
+    return (dyn > HMI_NODE_OFFLINE_MS) ? dyn : HMI_NODE_OFFLINE_MS;
 }
 
 void hmi_limits_clamp(hmi_node_limits_t *lim)
@@ -70,15 +83,30 @@ static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
         n->state = HMI_NODE_STANDBY;
         return;
     }
-    if (!n->has_data) {
-        n->state = HMI_NODE_WAIT;
-        return;
-    }
-    if ((uint32_t)(now_ms - n->last_rx_ms) >= HMI_NODE_OFFLINE_MS) {
+    if (!s_model.demo_mode &&
+        ((!s_model.net.gw_seen && now_ms >= HMI_GW_TIMEOUT_MS) ||
+         (s_model.net.gw_seen && (int32_t)(now_ms - s_model.net.last_gw_rx_ms) >= (int32_t)HMI_GW_TIMEOUT_MS))) {
         n->state = HMI_NODE_OFFLINE;
         return;
     }
-    if (n->status != 0U) {
+    if (n->gw_reported_offline) {
+        n->state = HMI_NODE_OFFLINE;
+        return;
+    }
+    if (!n->has_data) {
+        /* Neu Node da khai bao (vd Node 01) nhung qua timeout van chua thay goi LoRa -> MAT SONG */
+        if (now_ms >= node_offline_timeout_ms(n->limits.period_s)) {
+            n->state = HMI_NODE_OFFLINE;
+        } else {
+            n->state = HMI_NODE_WAIT;
+        }
+        return;
+    }
+    if ((int32_t)(now_ms - n->last_rx_ms) >= (int32_t)node_offline_timeout_ms(n->limits.period_s)) {
+        n->state = HMI_NODE_OFFLINE;
+        return;
+    }
+    if ((n->status & (HMI_ST_PZEM_ERR | HMI_ST_DHT_ERR)) != 0U) {
         n->state = HMI_NODE_SENSOR_ERR;
         return;
     }
@@ -154,7 +182,7 @@ static void eval_net_and_buzzer_locked(uint32_t now_ms)
     net->gw_buzzer_sounding = net->gw_buzzer_en && any_alarm;
 
     if (!s_model.demo_mode) {
-        if (!net->gw_seen || (uint32_t)(now_ms - net->last_gw_rx_ms) >= HMI_GW_TIMEOUT_MS) {
+        if (!net->gw_seen || (int32_t)(now_ms - net->last_gw_rx_ms) >= (int32_t)HMI_GW_TIMEOUT_MS) {
             net->state = HMI_NET_GW_LOST;
             s_gw_was_lost = true;
             return;
@@ -196,7 +224,7 @@ static void init_default_state_locked(void)
     strlcpy(s_model.net.ssid, "--", sizeof(s_model.net.ssid));
     strlcpy(s_model.net.ip, "0.0.0.0", sizeof(s_model.net.ip));
     strlcpy(s_model.net.operator_name, "--", sizeof(s_model.net.operator_name));
-    s_model.dark_theme = true;
+    s_model.dark_theme = true; /* Mac dinh Phuong an 1: SCADA Midnight Slate (Nen Toi) */
     s_model.brightness_pct = 100U;
     s_model.revision = 1U;
 }
@@ -223,6 +251,15 @@ void hmi_model_get_snapshot(hmi_model_t *out)
     unlock_model();
 }
 
+uint32_t hmi_model_get_revision(void)
+{
+    uint32_t rev;
+    lock_model();
+    rev = s_model.revision;
+    unlock_model();
+    return rev;
+}
+
 static void touch_gw_alive_locked(uint32_t now_ms)
 {
     s_model.net.gw_seen = true;
@@ -240,6 +277,7 @@ void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
     hmi_node_t *n = &target->nodes[node_id - 1U];
     n->provisioned = true;
     n->has_data = true;
+    n->gw_reported_offline = false;
     n->seq = seq;
     n->voltage_x10 = voltage_x10;
     n->current_ma = current_ma;
@@ -337,9 +375,130 @@ void hmi_model_apply_ack(const char *cmd, uint8_t id, uint8_t err, uint32_t now_
     s_model.last_ack.err = err;
     s_model.last_ack.rx_ms = now_ms;
     s_model.last_ack.counter++;
+    if (strcmp(cmd, "WIFISCAN") == 0) {
+        s_wifi_scan.scanning = false;
+        s_wifi_scan.seq++;
+    } else if (strcmp(cmd, "NODESYNC") == 0 && id >= 1U && id <= HMI_NODE_COUNT && err == 0U) {
+        hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+        target->nodes[id - 1U].config_synced = true;
+    }
     touch_gw_alive_locked(now_ms);
     eval_net_and_buzzer_locked(now_ms);
     s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_apply_node_offline(uint8_t node_id, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT) return;
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    hmi_node_t *n = &target->nodes[node_id - 1U];
+    n->provisioned = true;
+    n->gw_reported_offline = true;
+    target->net.gw_seen = true;
+    target->net.last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        eval_node_locked(n, now_ms);
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_apply_time(int64_t epoch_sec, uint32_t now_ms)
+{
+    if (epoch_sec < HMI_MIN_VALID_EPOCH) return;
+    struct timeval tv = {
+        .tv_sec = (time_t)epoch_sec,
+        .tv_usec = 0,
+    };
+    (void)settimeofday(&tv, NULL);
+
+    struct tm ti = {0};
+    time_t now_s = (time_t)epoch_sec;
+    localtime_r(&now_s, &ti);
+    ESP_LOGI(TAG, "HMI internal RTC synced from GW (GMT+7): %04d-%02d-%02d %02d:%02d:%02d",
+             ti.tm_year + 1900, ti.tm_mon + 1, ti.tm_mday,
+             ti.tm_hour, ti.tm_min, ti.tm_sec);
+
+    lock_model();
+    s_model.net.time_valid = true;
+    if (s_has_backup) {
+        s_real_backup.net.time_valid = true;
+    }
+    touch_gw_alive_locked(now_ms);
+    eval_net_and_buzzer_locked(now_ms);
+    s_model.revision++;
+    unlock_model();
+}
+
+bool hmi_model_get_local_time(struct tm *out_tm)
+{
+    if (out_tm == NULL) return false;
+    const time_t now_s = time(NULL);
+    if ((int64_t)now_s < HMI_MIN_VALID_EPOCH) {
+        return false;
+    }
+    localtime_r(&now_s, out_tm);
+    return true;
+}
+
+void hmi_model_begin_wifi_scan(bool demo_mode)
+{
+    lock_model();
+    memset(s_wifi_scan.aps, 0, sizeof(s_wifi_scan.aps));
+    s_wifi_scan.count = 0U;
+    if (demo_mode) {
+        static const char *demo_ssids[4] = {
+            "IoT_Lab_2.4G", "FPT_Home_5G", "VNPT_Office", "ESP_Gateway_AP"
+        };
+        static const int16_t demo_rssis[4] = { -48, -59, -67, -75 };
+        s_wifi_scan.scanning = false;
+        s_wifi_scan.count = 4U;
+        for (uint8_t i = 0; i < 4U; ++i) {
+            strlcpy(s_wifi_scan.aps[i].ssid, demo_ssids[i], sizeof(s_wifi_scan.aps[i].ssid));
+            s_wifi_scan.aps[i].rssi = demo_rssis[i];
+        }
+    } else {
+        s_wifi_scan.scanning = true;
+    }
+    s_wifi_scan.seq++;
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_apply_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid, uint32_t now_ms)
+{
+    lock_model();
+    if (total == 0U) {
+        s_wifi_scan.count = 0U;
+        s_wifi_scan.scanning = false;
+    } else if (idx < HMI_WIFI_SCAN_MAX && ssid != NULL && ssid[0] != '\0') {
+        if (idx == 0U) {
+            memset(s_wifi_scan.aps, 0, sizeof(s_wifi_scan.aps));
+            s_wifi_scan.count = 0U;
+        }
+        strlcpy(s_wifi_scan.aps[idx].ssid, ssid, sizeof(s_wifi_scan.aps[idx].ssid));
+        s_wifi_scan.aps[idx].rssi = rssi;
+        if ((uint8_t)(idx + 1U) > s_wifi_scan.count) {
+            s_wifi_scan.count = (uint8_t)(idx + 1U);
+        }
+        if ((uint8_t)(idx + 1U) >= total || (uint8_t)(idx + 1U) >= HMI_WIFI_SCAN_MAX) {
+            s_wifi_scan.scanning = false;
+        }
+    }
+    s_wifi_scan.seq++;
+    touch_gw_alive_locked(now_ms);
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_get_wifi_scan(hmi_wifi_scan_t *out)
+{
+    if (out == NULL) return;
+    lock_model();
+    *out = s_wifi_scan;
     unlock_model();
 }
 
@@ -351,6 +510,7 @@ void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, u
 
     lock_model();
     s_model.nodes[node_id - 1U].limits = clean;
+    s_model.nodes[node_id - 1U].config_synced = s_model.demo_mode;
     s_model.net.gw_buzzer_en = (clean.buzzer_gw != 0U);
     for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
         s_model.nodes[i].limits.buzzer_gw = clean.buzzer_gw;
@@ -620,14 +780,14 @@ bool hmi_model_is_gw_connected(void)
 const char *hmi_node_state_label(hmi_node_state_t st)
 {
     switch (st) {
-    case HMI_NODE_STANDBY:    return "Dự phòng";
-    case HMI_NODE_WAIT:       return "Chờ tin";
-    case HMI_NODE_ONLINE:     return "An toàn";
+    case HMI_NODE_ONLINE:     return "ON";
     case HMI_NODE_WARNING:    return "Gần ngưỡng";
     case HMI_NODE_ALARM:      return "Cảnh báo";
     case HMI_NODE_SENSOR_ERR: return "Lỗi CB";
-    case HMI_NODE_OFFLINE:    return "Mất sóng";
-    default:                  return "--";
+    case HMI_NODE_STANDBY:
+    case HMI_NODE_WAIT:
+    case HMI_NODE_OFFLINE:
+    default:                  return "OFF";
     }
 }
 

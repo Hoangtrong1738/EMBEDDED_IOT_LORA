@@ -20,7 +20,7 @@
 #define LCD_V_RES               240
 #define LCD_LOGICAL_H_RES       LCD_H_RES
 #define LCD_LOGICAL_V_RES       LCD_V_RES
-#define LCD_SPI_HZ              (2 * 1000 * 1000)
+#define LCD_SPI_HZ              (80 * 1000 * 1000)
 
 /* Double LVGL DMA buffer: 320 x 20 x 2B x 2 = 25.6 KB SRAM */
 #define LCD_BUF_LINES           20

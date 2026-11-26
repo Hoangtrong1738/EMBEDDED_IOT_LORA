@@ -21,6 +21,7 @@ esp_err_t hmi_proto_send_set(uint8_t node_id, const hmi_node_limits_t *lim);
 esp_err_t hmi_proto_send_netset(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
                                 hmi_net_action_t action);
 esp_err_t hmi_proto_send_wifiset(const char *ssid, const char *pass);
+esp_err_t hmi_proto_send_wifiscan(void);
 
 #ifdef __cplusplus
 }

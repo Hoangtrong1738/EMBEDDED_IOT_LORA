@@ -14,11 +14,11 @@
 #define NODE_LED_ACTIVE_STATE     GPIO_PIN_SET
 #define NODE_LED_IDLE_STATE       GPIO_PIN_RESET
 
-/* The product buzzer pin was not supplied. Set this to 1 only after wiring
- * NODE_BUZZER_PIN; PA8 is the suggested free output on this board. */
-#define NODE_BUZZER_ENABLED       0
-#define NODE_BUZZER_PORT          GPIOA
-#define NODE_BUZZER_PIN           GPIO_PIN_8
+/* Coi canh bao Node tren PC14 (dieu khien bang co buzzer_node tu HMI/Node-RED).
+ * LSE da tat nen PC14/PC15 hoat dong nhu GPIO Output Push-Pull (toc do LOW <= 2MHz). */
+#define NODE_BUZZER_ENABLED       1
+#define NODE_BUZZER_PORT          GPIOC
+#define NODE_BUZZER_PIN           GPIO_PIN_14
 #define NODE_BUZZER_ACTIVE_STATE  GPIO_PIN_SET
 #define NODE_BUZZER_IDLE_STATE    GPIO_PIN_RESET
 

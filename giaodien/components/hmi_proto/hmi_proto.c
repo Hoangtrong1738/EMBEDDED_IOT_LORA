@@ -187,6 +187,11 @@ esp_err_t hmi_proto_send_wifiset(const char *ssid, const char *pass)
     return send_line_raw(buf);
 }
 
+esp_err_t hmi_proto_send_wifiscan(void)
+{
+    return send_line_raw("WIFISCAN");
+}
+
 bool hmi_proto_process_line(const char *line, uint32_t t_ms)
 {
     if (line == NULL || line[0] == '\0') return false;
@@ -226,6 +231,9 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
             rssi = (int16_t)strtol(f[10], NULL, 10);
             snr_x10 = (int16_t)parse_scaled_x10(f[11]);
         }
+        ESP_LOGI(TAG, "GW TLM: node=%u seq=%u V=%.1f A=%.2f W=%.0f T=%.1f H=%u st=0x%02X rssi=%d",
+                 (unsigned)id, (unsigned)seq, v_x10 / 10.0f, ma / 1000.0f,
+                 mw / 1000.0f, t_x10 / 10.0f, (unsigned)hum, (unsigned)st, (int)rssi);
         hmi_model_apply_tlm(id, seq, v_x10, ma, mw, wh, t_x10, hum, st,
                             has_rf, rssi, snr_x10, t_ms);
         return true;
@@ -261,6 +269,16 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         const bool gw_bz = strtoul(f[8], NULL, 10) != 0UL;
         const bool has_mq_en = (n >= 13);
         const bool mq_en = has_mq_en ? (strtoul(f[12], NULL, 10) != 0UL) : true;
+        static char s_prev_net_log[96] = "";
+        char cur_net_log[96];
+        snprintf(cur_net_log, sizeof(cur_net_log),
+                 "mode=%u act=%u wifi=%u(%d) g4=%u(csq=%u op=%s) mq=%u ip=%s",
+                 (unsigned)mode, (unsigned)act, w_ok ? 1U : 0U, (int)w_rssi,
+                 g4_ok ? 1U : 0U, (unsigned)g4_csq, f[11], mq_ok ? 1U : 0U, f[10]);
+        if (strcmp(s_prev_net_log, cur_net_log) != 0) {
+            strlcpy(s_prev_net_log, cur_net_log, sizeof(s_prev_net_log));
+            ESP_LOGI(TAG, "GW NET: %s", cur_net_log);
+        }
         hmi_model_apply_net(mode, act, w_ok, w_rssi, g4_ok, g4_csq,
                             mq_ok, gw_bz, f[9], f[10], f[11],
                             has_mq_en, mq_en, t_ms);
@@ -272,6 +290,36 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         const uint8_t id = (uint8_t)strtoul(f[2], NULL, 10);
         const uint8_t err = (uint8_t)strtoul(f[3], NULL, 10);
         hmi_model_apply_ack(f[1], id, err, t_ms);
+        return true;
+    }
+
+    /* AP,<idx>,<total>,<rssi>,<ssid> */
+    if (strcmp(f[0], "AP") == 0 && n >= 5) {
+        const uint8_t idx = (uint8_t)strtoul(f[1], NULL, 10);
+        const uint8_t total = (uint8_t)strtoul(f[2], NULL, 10);
+        const int16_t rssi = (int16_t)strtol(f[3], NULL, 10);
+        hmi_model_apply_ap(idx, total, rssi, f[4], t_ms);
+        return true;
+    }
+
+    /* TIME,<unix_epoch_sec> */
+    if (strcmp(f[0], "TIME") == 0 && n >= 2) {
+        const int64_t epoch = (int64_t)strtoll(f[1], NULL, 10);
+        hmi_model_apply_time(epoch, t_ms);
+        return true;
+    }
+
+    /* OFF,<node_id> - Gateway chu dong bao Node mat ket noi LoRa */
+    if (strcmp(f[0], "OFF") == 0 && n >= 2) {
+        const uint8_t id = (uint8_t)strtoul(f[1], NULL, 10);
+        ESP_LOGW(TAG, "GW OFF: node=%u OFFLINE (LoRa lost)", (unsigned)id);
+        hmi_model_apply_node_offline(id, t_ms);
+        return true;
+    }
+
+    /* DBG,<message> - Log chan doan truc tiep tu Gateway ESP32-S3 */
+    if (strcmp(f[0], "DBG") == 0 && n >= 2) {
+        ESP_LOGI(TAG, "GW DBG: %s", f[1]);
         return true;
     }
 
