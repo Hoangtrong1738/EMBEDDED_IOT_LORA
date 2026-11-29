@@ -1,14 +1,20 @@
 #include "hmi_model.h"
 
+#include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 
 static const char *TAG = "hmi_model";
 #define HMI_MIN_VALID_EPOCH 1700000000LL
+#define HMI_GW_NVS_NS       "gw_cfg"
+#define HMI_GW_NVS_KEY      "gw_lim_v1"
 
 static SemaphoreHandle_t s_mutex = NULL;
 static hmi_model_t s_model;
@@ -18,6 +24,28 @@ static uint32_t s_last_demo_ms = 0U;
 static uint32_t s_demo_step = 0U;
 static bool s_gw_was_lost = false;
 static hmi_wifi_scan_t s_wifi_scan = {0};
+static hmi_alarm_log_entry_t s_alarm_log[HMI_ALARM_LOG_MAX];
+static uint8_t s_alarm_log_head = 0U;   /* vi tri ghi tiep theo */
+static uint8_t s_alarm_log_count = 0U;  /* so phan tu hien co (0..HMI_ALARM_LOG_MAX) */
+
+static void alarm_log_push_locked(uint8_t severity, uint8_t source_id, const char *text)
+{
+    if (text == NULL || text[0] == '\0') return;
+    hmi_alarm_log_entry_t *e = &s_alarm_log[s_alarm_log_head];
+    const time_t now_s = time(NULL);
+    e->epoch_s = ((int64_t)now_s >= HMI_MIN_VALID_EPOCH) ? (int64_t)now_s : 0LL;
+    e->uptime_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
+    e->severity = severity;
+    e->source_id = source_id;
+    strlcpy(e->text, text, sizeof(e->text));
+
+    s_alarm_log_head = (uint8_t)((s_alarm_log_head + 1U) % HMI_ALARM_LOG_MAX);
+    if (s_alarm_log_count < HMI_ALARM_LOG_MAX) {
+        s_alarm_log_count++;
+    }
+    s_model.alarm_log_count = s_alarm_log_count;
+    s_model.alarm_log_seq++;
+}
 
 static void lock_model(void)
 {
@@ -74,8 +102,144 @@ void hmi_limits_clamp(hmi_node_limits_t *lim)
     lim->buzzer_gw = lim->buzzer_gw ? 1U : 0U;
 }
 
+void hmi_gw_limits_defaults(hmi_gw_limits_t *lim)
+{
+    if (lim == NULL) return;
+    lim->period_s = 5U;
+    lim->temp_max = 55U;
+    lim->hum_max = 85U;
+    lim->en_mask = (HMI_MASK_TEMP | HMI_MASK_HUM);
+}
+
+void hmi_gw_limits_clamp(hmi_gw_limits_t *lim)
+{
+    if (lim == NULL) return;
+    lim->period_s = clamp_u16(lim->period_s, 2U, 60U);
+    lim->temp_max = clamp_u16(lim->temp_max, 20U, 100U);
+    lim->hum_max = clamp_u16(lim->hum_max, 30U, 100U);
+    lim->en_mask &= (uint8_t)(HMI_MASK_TEMP | HMI_MASK_HUM);
+}
+
+static void eval_gw_env_locked(hmi_gw_env_t *g)
+{
+    const uint8_t prev_alarm = g->alarm_mask;
+    g->warn_mask = 0U;
+    g->alarm_mask = 0U;
+    if (!g->has_dht || (g->status & HMI_ST_DHT_ERR) != 0U) {
+        return;
+    }
+    if ((g->limits.en_mask & HMI_MASK_TEMP) != 0U && g->temp_x10 > 0) {
+        const uint32_t lim_t = (uint32_t)g->limits.temp_max * 10U;
+        if ((uint32_t)g->temp_x10 >= lim_t) g->alarm_mask |= HMI_MASK_TEMP;
+        else if ((uint32_t)g->temp_x10 * 100U >= lim_t * 85U) g->warn_mask |= HMI_MASK_TEMP;
+    }
+    if ((g->limits.en_mask & HMI_MASK_HUM) != 0U) {
+        const uint32_t lim_h = (uint32_t)g->limits.hum_max;
+        if ((uint32_t)g->hum_pct >= lim_h) g->alarm_mask |= HMI_MASK_HUM;
+        else if ((uint32_t)g->hum_pct * 100U >= lim_h * 85U) g->warn_mask |= HMI_MASK_HUM;
+    }
+    if (g == &s_model.gw_env) {
+        const uint8_t added = (uint8_t)(g->alarm_mask & ~prev_alarm);
+        char msg[44];
+        if (added & HMI_MASK_TEMP) {
+            snprintf(msg, sizeof(msg), "GW: Quá nhiệt %.1f\xC2\xB0""C (>%u)", g->temp_x10 / 10.0f, (unsigned)g->limits.temp_max);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, 0U, msg);
+        }
+        if (added & HMI_MASK_HUM) {
+            snprintf(msg, sizeof(msg), "GW: Quá ẩm %u%% (>%u%%)", (unsigned)g->hum_pct, (unsigned)g->limits.hum_max);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, 0U, msg);
+        }
+    }
+}
+
+static void gw_limits_load_nvs(hmi_gw_limits_t *lim)
+{
+    hmi_gw_limits_defaults(lim);
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        (void)nvs_flash_erase();
+        err = nvs_flash_init();
+    }
+    if (err != ESP_OK) {
+        return;
+    }
+    nvs_handle_t h;
+    if (nvs_open(HMI_GW_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    hmi_gw_limits_t saved;
+    size_t len = sizeof(saved);
+    if (nvs_get_blob(h, HMI_GW_NVS_KEY, &saved, &len) == ESP_OK && len == sizeof(saved)) {
+        hmi_gw_limits_clamp(&saved);
+        *lim = saved;
+    }
+    nvs_close(h);
+}
+
+static void gw_limits_save_nvs(const hmi_gw_limits_t *lim)
+{
+    nvs_handle_t h;
+    if (nvs_open(HMI_GW_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_set_blob(h, HMI_GW_NVS_KEY, lim, sizeof(*lim)) == ESP_OK) {
+        (void)nvs_commit(h);
+    }
+    nvs_close(h);
+}
+
+static void log_node_transition_locked(const hmi_node_t *n, hmi_node_state_t prev_st, uint8_t prev_alarm)
+{
+    if (n < &s_model.nodes[0] || n >= &s_model.nodes[HMI_NODE_COUNT]) {
+        return;
+    }
+    char msg[44];
+    const uint8_t nid = n->id;
+
+    if (n->state == HMI_NODE_ALARM) {
+        const uint8_t added = (uint8_t)(n->alarm_mask & ~prev_alarm);
+        if (added & HMI_MASK_VOLT) {
+            snprintf(msg, sizeof(msg), "N%02u: Quá áp %.1fV (>%uV)", (unsigned)nid, n->voltage_x10 / 10.0f, (unsigned)n->limits.volt_max);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, nid, msg);
+        }
+        if (added & HMI_MASK_AMP) {
+            snprintf(msg, sizeof(msg), "N%02u: Quá dòng %.2fA", (unsigned)nid, n->current_ma / 1000.0f);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, nid, msg);
+        }
+        if (added & HMI_MASK_WATT) {
+            snprintf(msg, sizeof(msg), "N%02u: Quá tải %.0fW", (unsigned)nid, n->power_mw / 1000.0f);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, nid, msg);
+        }
+        if (added & HMI_MASK_TEMP) {
+            snprintf(msg, sizeof(msg), "N%02u: Quá nhiệt %.1f\xC2\xB0""C", (unsigned)nid, n->temp_x10 / 10.0f);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, nid, msg);
+        }
+        if (added & HMI_MASK_HUM) {
+            snprintf(msg, sizeof(msg), "N%02u: Quá ẩm %u%%", (unsigned)nid, (unsigned)n->hum_pct);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, nid, msg);
+        }
+    } else if (n->state == HMI_NODE_SENSOR_ERR && prev_st != HMI_NODE_SENSOR_ERR) {
+        const char *cb = ((n->status & HMI_ST_PZEM_ERR) && (n->status & HMI_ST_DHT_ERR)) ? "PZEM+DHT" :
+                         (n->status & HMI_ST_PZEM_ERR) ? "PZEM-004T" : "DHT11";
+        snprintf(msg, sizeof(msg), "N%02u: Lỗi cảm biến %s", (unsigned)nid, cb);
+        alarm_log_push_locked(HMI_LOG_SEV_OFFLINE, nid, msg);
+    } else if (n->state == HMI_NODE_OFFLINE &&
+               (prev_st == HMI_NODE_ONLINE || prev_st == HMI_NODE_WARNING ||
+                prev_st == HMI_NODE_ALARM || prev_st == HMI_NODE_SENSOR_ERR)) {
+        snprintf(msg, sizeof(msg), "N%02u: Mất kết nối LoRa", (unsigned)nid);
+        alarm_log_push_locked(HMI_LOG_SEV_OFFLINE, nid, msg);
+    } else if (n->state == HMI_NODE_ONLINE &&
+               (prev_st == HMI_NODE_ALARM || prev_st == HMI_NODE_OFFLINE || prev_st == HMI_NODE_SENSOR_ERR)) {
+        snprintf(msg, sizeof(msg), "N%02u: Phục hồi an toàn (ON)", (unsigned)nid);
+        alarm_log_push_locked(HMI_LOG_SEV_INFO, nid, msg);
+    }
+}
+
 static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
 {
+    const hmi_node_state_t prev_st = n->state;
+    const uint8_t prev_alarm = n->alarm_mask;
+
     n->warn_mask = 0U;
     n->alarm_mask = 0U;
 
@@ -87,10 +251,12 @@ static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
         ((!s_model.net.gw_seen && now_ms >= HMI_GW_TIMEOUT_MS) ||
          (s_model.net.gw_seen && (int32_t)(now_ms - s_model.net.last_gw_rx_ms) >= (int32_t)HMI_GW_TIMEOUT_MS))) {
         n->state = HMI_NODE_OFFLINE;
+        log_node_transition_locked(n, prev_st, prev_alarm);
         return;
     }
     if (n->gw_reported_offline) {
         n->state = HMI_NODE_OFFLINE;
+        log_node_transition_locked(n, prev_st, prev_alarm);
         return;
     }
     if (!n->has_data) {
@@ -100,14 +266,17 @@ static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
         } else {
             n->state = HMI_NODE_WAIT;
         }
+        log_node_transition_locked(n, prev_st, prev_alarm);
         return;
     }
     if ((int32_t)(now_ms - n->last_rx_ms) >= (int32_t)node_offline_timeout_ms(n->limits.period_s)) {
         n->state = HMI_NODE_OFFLINE;
+        log_node_transition_locked(n, prev_st, prev_alarm);
         return;
     }
     if ((n->status & (HMI_ST_PZEM_ERR | HMI_ST_DHT_ERR)) != 0U) {
         n->state = HMI_NODE_SENSOR_ERR;
+        log_node_transition_locked(n, prev_st, prev_alarm);
         return;
     }
 
@@ -166,11 +335,13 @@ static void eval_node_locked(hmi_node_t *n, uint32_t now_ms)
     } else {
         n->state = HMI_NODE_ONLINE;
     }
+    log_node_transition_locked(n, prev_st, prev_alarm);
 }
 
 static void eval_net_and_buzzer_locked(uint32_t now_ms)
 {
     hmi_net_info_t *net = &s_model.net;
+    const hmi_net_state_t prev_net = net->state;
 
     bool any_alarm = false;
     bool any_node_bz_sounding = false;
@@ -188,6 +359,9 @@ static void eval_net_and_buzzer_locked(uint32_t now_ms)
         if (!net->gw_seen || (int32_t)(now_ms - net->last_gw_rx_ms) >= (int32_t)HMI_GW_TIMEOUT_MS) {
             net->state = HMI_NET_GW_LOST;
             s_gw_was_lost = true;
+            if (prev_net != HMI_NET_GW_LOST && net->gw_seen) {
+                alarm_log_push_locked(HMI_LOG_SEV_OFFLINE, 0U, "GW: Mất kết nối UART2");
+            }
             return;
         }
     }
@@ -208,6 +382,10 @@ static void eval_net_and_buzzer_locked(uint32_t now_ms)
         return;
     }
     net->state = (net->active == HMI_NET_ACT_4G) ? HMI_NET_4G_OK : HMI_NET_WIFI_OK;
+    if (prev_net == HMI_NET_GW_LOST && !s_model.demo_mode) {
+        alarm_log_push_locked(HMI_LOG_SEV_INFO, 0U,
+                              net->state == HMI_NET_4G_OK ? "GW: Kết nối 4G ổn định" : "GW: Kết nối Wi-Fi ổn định");
+    }
 }
 
 static void init_default_state_locked(void)
@@ -227,6 +405,8 @@ static void init_default_state_locked(void)
     strlcpy(s_model.net.ssid, "--", sizeof(s_model.net.ssid));
     strlcpy(s_model.net.ip, "0.0.0.0", sizeof(s_model.net.ip));
     strlcpy(s_model.net.operator_name, "--", sizeof(s_model.net.operator_name));
+    memset(&s_model.gw_env, 0, sizeof(s_model.gw_env));
+    gw_limits_load_nvs(&s_model.gw_env.limits);
     s_model.dark_theme = true; /* Mac dinh Phuong an 1: SCADA Midnight Slate (Nen Toi) */
     s_model.brightness_pct = 100U;
     s_model.revision = 1U;
@@ -432,6 +612,17 @@ void hmi_model_apply_time(int64_t epoch_sec, uint32_t now_ms)
     s_model.net.time_valid = true;
     if (s_has_backup) {
         s_real_backup.net.time_valid = true;
+    }
+    /* Tu dong bu lai moc ngay/gio chinh xac cho cac su kien xay ra truoc khi nhan goi TIME */
+    const uint32_t cur_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
+    for (uint8_t i = 0; i < s_alarm_log_count; ++i) {
+        const uint8_t idx = (uint8_t)((s_alarm_log_head + HMI_ALARM_LOG_MAX - 1U - i) % HMI_ALARM_LOG_MAX);
+        if (s_alarm_log[idx].epoch_s == 0LL) {
+            const uint32_t age_s = (cur_ms >= s_alarm_log[idx].uptime_ms)
+                                       ? ((cur_ms - s_alarm_log[idx].uptime_ms) / 1000U)
+                                       : 0U;
+            s_alarm_log[idx].epoch_s = epoch_sec - (int64_t)age_s;
+        }
     }
     touch_gw_alive_locked(now_ms);
     eval_net_and_buzzer_locked(now_ms);
@@ -673,6 +864,13 @@ static void populate_demo_step_locked(uint32_t now_ms)
         n4->last_rx_ms = (now_ms > 42000U) ? (now_ms - 42000U) : 0U;
     }
 
+    /* Gateway DHT demo (mo phong nhiet do/do am tu Gateway) */
+    s_model.gw_env.has_dht = true;
+    s_model.gw_env.temp_x10 = (int16_t)(320 + (int16_t)(s % 5U) * 5);
+    s_model.gw_env.hum_pct = (uint16_t)(62U + (s % 4U));
+    s_model.gw_env.status = 0x00U;
+    eval_gw_env_locked(&s_model.gw_env);
+
     for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
         eval_node_locked(&s_model.nodes[i], now_ms);
     }
@@ -728,6 +926,40 @@ void hmi_model_set_demo_mode(bool enable, uint32_t now_ms)
     unlock_model();
 }
 
+void hmi_model_set_gw_limits(const hmi_gw_limits_t *lim)
+{
+    if (lim == NULL) return;
+    hmi_gw_limits_t copy = *lim;
+    hmi_gw_limits_clamp(&copy);
+    lock_model();
+    s_model.gw_env.limits = copy;
+    eval_gw_env_locked(&s_model.gw_env);
+    if (s_has_backup) {
+        s_real_backup.gw_env.limits = copy;
+        eval_gw_env_locked(&s_real_backup.gw_env);
+    }
+    s_model.revision++;
+    unlock_model();
+    gw_limits_save_nvs(&copy);
+}
+
+void hmi_model_apply_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status, uint32_t now_ms)
+{
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    target->gw_env.has_dht = true;
+    target->gw_env.temp_x10 = temp_x10;
+    target->gw_env.hum_pct = hum_pct;
+    target->gw_env.status = status;
+    eval_gw_env_locked(&target->gw_env);
+    target->net.gw_seen = true;
+    target->net.last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
 void hmi_model_set_dark_theme(bool dark)
 {
     lock_model();
@@ -745,6 +977,34 @@ void hmi_model_set_brightness(uint8_t pct)
         s_model.brightness_pct = pct;
         s_model.revision++;
     }
+    unlock_model();
+}
+
+uint8_t hmi_model_get_alarm_log(hmi_alarm_log_entry_t *out, uint8_t max_entries)
+{
+    if (out == NULL || max_entries == 0U) return 0U;
+    uint8_t copied = 0U;
+    lock_model();
+    const uint8_t total = (s_alarm_log_count < max_entries) ? s_alarm_log_count : max_entries;
+    for (uint8_t i = 0; i < total; ++i) {
+        /* Moi nhat dung dau (reverse ring buffer traversal) */
+        const uint8_t idx = (uint8_t)((s_alarm_log_head + HMI_ALARM_LOG_MAX - 1U - i) % HMI_ALARM_LOG_MAX);
+        out[i] = s_alarm_log[idx];
+    }
+    copied = total;
+    unlock_model();
+    return copied;
+}
+
+void hmi_model_clear_alarm_log(void)
+{
+    lock_model();
+    memset(s_alarm_log, 0, sizeof(s_alarm_log));
+    s_alarm_log_head = 0U;
+    s_alarm_log_count = 0U;
+    s_model.alarm_log_count = 0U;
+    s_model.alarm_log_seq++;
+    s_model.revision++;
     unlock_model();
 }
 

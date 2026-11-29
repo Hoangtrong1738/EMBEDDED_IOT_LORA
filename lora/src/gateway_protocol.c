@@ -83,35 +83,31 @@ bool gw_decode_packet(const uint8_t *packet, size_t length, gw_telemetry_t *out)
     return true;
 }
 
-uint8_t gw_alert_mask(const gw_telemetry_t *telemetry)
-{
-    gw_limits_t limits;
-    gw_limits_defaults(&limits);
-    return gw_alert_mask_with_limits(telemetry, &limits);
-}
-
 uint8_t gw_alert_mask_with_limits(const gw_telemetry_t *telemetry, const gw_limits_t *limits)
 {
     uint8_t alerts = 0U;
 
     if (telemetry == NULL || limits == NULL) return 0U;
-    if ((limits->en_mask & GW_LIMIT_MASK_VOLT) &&
+    const bool pzem_ok = (telemetry->status & GW_STM_ST_PZEM_FAIL) == 0U;
+    const bool dht_ok  = (telemetry->status & GW_STM_ST_DHT_FAIL) == 0U;
+
+    if (pzem_ok && (limits->en_mask & GW_LIMIT_MASK_VOLT) &&
         telemetry->voltage_v >= limits->volt_max) {
         alerts |= GW_ALERT_VOLTAGE;
     }
-    if ((limits->en_mask & GW_LIMIT_MASK_AMP) &&
+    if (pzem_ok && (limits->en_mask & GW_LIMIT_MASK_AMP) &&
         telemetry->current_ma >= (uint32_t)limits->amp_max_x10 * 100U) {
         alerts |= GW_ALERT_CURRENT;
     }
-    if ((limits->en_mask & GW_LIMIT_MASK_WATT) &&
+    if (pzem_ok && (limits->en_mask & GW_LIMIT_MASK_WATT) &&
         telemetry->power_mw >= (uint32_t)limits->watt_max * 1000U) {
         alerts |= GW_ALERT_POWER;
     }
-    if ((limits->en_mask & GW_LIMIT_MASK_TEMP) &&
+    if (dht_ok && (limits->en_mask & GW_LIMIT_MASK_TEMP) &&
         telemetry->temperature_c >= (int16_t)limits->temp_max) {
         alerts |= GW_ALERT_TEMPERATURE;
     }
-    if ((limits->en_mask & GW_LIMIT_MASK_HUM) &&
+    if (dht_ok && (limits->en_mask & GW_LIMIT_MASK_HUM) &&
         telemetry->humidity_percent >= limits->hum_max) {
         alerts |= GW_ALERT_HUMIDITY;
     }

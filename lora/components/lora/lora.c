@@ -637,10 +637,6 @@ lora_send_packet(uint8_t *buf, int size)
     * Start transmission and wait for conclusion.
     */
    lora_write_reg(REG_OP_MODE, MODE_LONG_RANGE_MODE | MODE_TX);
-#if 0
-   while((lora_read_reg(REG_IRQ_FLAGS) & IRQ_TX_DONE_MASK) == 0)
-      vTaskDelay(2);
-#endif
    int loop = 0;
    int max_retry;
    if (_sbw < 2) {
@@ -766,12 +762,6 @@ void
 lora_close(void)
 {
    lora_sleep();
-//   close(__spi);  FIXME: end hardware features after lora_close
-//   close(__cs);
-//   close(__rst);
-//   _spi = -1;
-//   __cs = -1;
-//   __rst = -1;
 }
 
 void 

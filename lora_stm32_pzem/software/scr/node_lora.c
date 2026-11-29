@@ -22,6 +22,8 @@
 #define NODE_DHT_PERIOD_MS          2000U
 #define NODE_PZEM_ADDR              0x01U
 #define NODE_PZEM_FAIL_LIMIT           3U
+#define NODE_DHT_FAIL_LIMIT            3U
+#define NODE_DHT_WARMUP_MS          1200U
 #define NODE_DHT_START_LOW_MS         20U
 #define NODE_DHT_CAPTURE_TIMEOUT_MS   10U
 #define NODE_ALARM_FAST_BLINK_MS     300U
@@ -179,7 +181,7 @@ static uint8_t radio_init(void)
     node_radio.codingRate = LORA_CR_4_5;
     node_radio.preamble = 8;
     node_radio.power = LORA_POWER_17DBM;
-    node_radio.overCurrentProtection = 100;
+    node_radio.overCurrentProtection = 120;
     if (LoRa_init(&node_radio) != LORA_OK) return 0U;
     LoRa_setSyncWord(&node_radio, 0x12U);
     LoRa_startReceiving(&node_radio);
@@ -321,14 +323,26 @@ static uint8_t send_with_ack(const lora_data_pkt_t *packet)
                           (uint8_t)sizeof(*packet), 1000U) &&
             wait_for_ack(packet->seq)) return 1U;
         LoRa_startReceiving(&node_radio);
+        if (attempt < ACK_RETRIES) {
+            /* Giam va cham 4 Node khi retry bang jitter theo Node_ID + seq */
+            const uint32_t jitter_ms =
+                150U + (((uint32_t)Node_ID * 97U + (uint32_t)packet->seq * 53U +
+                         (uint32_t)attempt * 71U) % 300U);
+            vTaskDelay(pdMS_TO_TICKS(jitter_ms));
+        }
     }
     return 0U;
 }
 
 static void dht_task(void *argument)
 {
-    TickType_t wake = xTaskGetTickCount();
+    uint8_t consecutive_fails = NODE_DHT_FAIL_LIMIT;
     (void)argument;
+
+    /* Cho DHT11 on dinh sau khi cap nguon (>1s theo datasheet) */
+    vTaskDelay(pdMS_TO_TICKS(NODE_DHT_WARMUP_MS));
+    TickType_t wake = xTaskGetTickCount();
+
     for (;;) {
         dht11_data_t data = {0};
         int read_result = dht11_start();
@@ -347,11 +361,23 @@ static void dht_task(void *argument)
                 dht11_abort();
             }
         }
-        const uint8_t valid = (uint8_t)(read_result == 0);
-        (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
-        node_state_update_dht(&node_state, valid, (i16)data.temp, data.hum);
-        (void)xSemaphoreGive(state_mutex);
-        xTaskNotifyGive(monitor_task_handle);
+        if (read_result == 0) {
+            consecutive_fails = 0U;
+            (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
+            node_state_update_dht(&node_state, 1U, (i16)data.temp, data.hum);
+            (void)xSemaphoreGive(state_mutex);
+            xTaskNotifyGive(monitor_task_handle);
+        } else {
+            if (consecutive_fails < NODE_DHT_FAIL_LIMIT) {
+                consecutive_fails++;
+            }
+            if (consecutive_fails >= NODE_DHT_FAIL_LIMIT) {
+                (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
+                node_state_update_dht(&node_state, 0U, 0, 0U);
+                (void)xSemaphoreGive(state_mutex);
+                xTaskNotifyGive(monitor_task_handle);
+            }
+        }
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(NODE_DHT_PERIOD_MS));
     }
 }
@@ -398,7 +424,9 @@ static void power_task(void *argument)
 
 static void monitor_task(void *argument)
 {
-    TickType_t last_periodic = xTaskGetTickCount();
+    /* Lech pha khoi dong theo Node_ID de tranh 4 Node phat trung nhip khi bat nguon cung luc */
+    const uint32_t phase_offset_ms = (Node_ID > 1U) ? ((uint32_t)(Node_ID - 1U) * 1500U) : 0U;
+    TickType_t last_periodic = xTaskGetTickCount() + pdMS_TO_TICKS(phase_offset_ms);
     TickType_t last_led_toggle = 0U;
     TickType_t active_led_interval = 0U;
     TickType_t last_link_toggle = 0U;
@@ -437,7 +465,7 @@ static void monitor_task(void *argument)
         const uint32_t tx_period_ms = (period_s >= 1U)
                                           ? ((uint32_t)period_s * 1000U)
                                           : NODE_TX_PERIOD_MS;
-        if ((TickType_t)(now - last_periodic) >= pdMS_TO_TICKS(tx_period_ms)) {
+        if ((int32_t)(now - last_periodic) >= (int32_t)pdMS_TO_TICKS(tx_period_ms)) {
             last_periodic = now;
             queue_telemetry(TX_REASON_PERIODIC);
         }
@@ -448,6 +476,7 @@ static void radio_task(void *argument)
 {
     uint8_t frame[NODE_RX_BUFFER_SIZE];
     uint8_t reason;
+    uint8_t consecutive_no_ack = 0U;
     (void)argument;
     set_leds(0U, 0U, 0U);
     while (!radio_init()) {
@@ -467,6 +496,13 @@ static void radio_task(void *argument)
             (void)reason;
             create_telemetry_packet(&packet);
             acknowledged = send_with_ack(&packet);
+            if (acknowledged) {
+                consecutive_no_ack = 0U;
+            } else if (++consecutive_no_ack >= 6U) {
+                /* Tu reset cung SX1278 neu mat ACK 6 chu ky lien tiep (phong nhieu AC lam treo SPI) */
+                consecutive_no_ack = 0U;
+                (void)radio_init();
+            }
             (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
             gateway_connected = acknowledged;
             node_state_snapshot(&node_state, &sample);

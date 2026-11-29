@@ -74,7 +74,7 @@ int dht11_init(void)
     input_capture.ICPolarity = TIM_INPUTCHANNELPOLARITY_RISING;
     input_capture.ICSelection = TIM_ICSELECTION_DIRECTTI;
     input_capture.ICPrescaler = TIM_ICPSC_DIV1;
-    input_capture.ICFilter = 0U;
+    input_capture.ICFilter = 4U;
     if (HAL_TIM_IC_ConfigChannel(&s_capture_timer, &input_capture,
                                  TIM_CHANNEL_2) != HAL_OK) {
         return -1;
@@ -91,7 +91,7 @@ int dht11_init(void)
 
 int dht11_start(void)
 {
-    if (s_capture_active != 0U) return -1;
+    if (s_capture_timer.Instance == NULL || s_capture_active != 0U) return -1;
     dht11_set_output();
     HAL_GPIO_WritePin(DHT_PORT, DHT_PIN, GPIO_PIN_RESET);
     return 0;
@@ -100,13 +100,15 @@ int dht11_start(void)
 int dht11_capture_start(void)
 {
     TaskHandle_t task = xTaskGetCurrentTaskHandle();
-    if (task == NULL || s_capture_active != 0U) return -1;
+    if (s_capture_timer.Instance == NULL || task == NULL || s_capture_active != 0U) return -1;
 
     (void)ulTaskNotifyTake(pdTRUE, 0U);
     s_capture_task = task;
     s_capture_count = 0U;
     s_capture_done = 0U;
 
+    /* Khoa ngat ngan (~35 us) khi nha bus -> chuyen sang TIM2 IC de tranh bo lo canh dau */
+    taskENTER_CRITICAL();
     HAL_GPIO_WritePin(DHT_PORT, DHT_PIN, GPIO_PIN_SET);
     delay_us(30U);
     dht11_set_input();
@@ -115,7 +117,10 @@ int dht11_capture_start(void)
     CLEAR_BIT(s_capture_timer.Instance->CCER, TIM_CCER_CC2P);
     __HAL_TIM_CLEAR_FLAG(&s_capture_timer, TIM_FLAG_CC2);
     s_capture_active = 1U;
-    if (HAL_TIM_IC_Start_IT(&s_capture_timer, TIM_CHANNEL_2) != HAL_OK) {
+    const HAL_StatusTypeDef st = HAL_TIM_IC_Start_IT(&s_capture_timer, TIM_CHANNEL_2);
+    taskEXIT_CRITICAL();
+
+    if (st != HAL_OK) {
         s_capture_active = 0U;
         s_capture_task = NULL;
         dht11_set_output();

@@ -27,6 +27,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "delay.h"
+#include "dht11.h"
 #include "node_lora.h"
 /* USER CODE END Includes */
 
@@ -97,13 +98,20 @@ int main(void)
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   delay_init();
+  if (dht11_init() != 0)
+  {
+    Error_Handler();
+  }
   /* USER CODE END 2 */
 
   /* Call init function for freertos objects (in cmsis_os2.c) */
   MX_FREERTOS_Init();
 
   /* Start scheduler */
-  node_init();
+  if (node_init() == 0U)
+  {
+    Error_Handler();
+  }
   osKernelStart();
 
   /* We should never get here as control is now taken by the scheduler */

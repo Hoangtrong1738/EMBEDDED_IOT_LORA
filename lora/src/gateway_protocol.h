@@ -76,7 +76,6 @@ typedef struct {
 bool gw_node_id_valid(uint8_t node_id);
 uint8_t gw_map_hmi_sensor_status(uint8_t stm_status);
 bool gw_decode_packet(const uint8_t *packet, size_t length, gw_telemetry_t *out);
-uint8_t gw_alert_mask(const gw_telemetry_t *telemetry);
 uint8_t gw_alert_mask_with_limits(const gw_telemetry_t *telemetry, const gw_limits_t *limits);
 gw_sequence_result_t gw_accept_sequence(gw_rx_state_t *state, uint16_t sequence);
 size_t gw_encode_config(uint8_t *frame, size_t capacity, uint8_t node_id,

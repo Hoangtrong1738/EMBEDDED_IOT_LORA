@@ -167,8 +167,7 @@ static void handle_urc_line(const char *line)
         s_wait_matched = true;
     }
 
-    if (strcmp(line, "RDY") == 0 || strncmp(line, "*ATREADY:", 9) == 0 ||
-        strcmp(line, "PB DONE") == 0) {
+    if (strcmp(line, "RDY") == 0 || strncmp(line, "*ATREADY:", 9) == 0) {
         ESP_LOGW(TAG, "A7670C URC reboot detected: %s", line);
         char d[64];
         snprintf(d, sizeof(d), "4G URC REBOOT (%.24s) - check 5V!", line);

@@ -11,8 +11,15 @@ extern "C" {
 
 #define HMI_NODE_COUNT          4U
 #define HMI_WIFI_SCAN_MAX       5U
+#define HMI_ALARM_LOG_MAX       20U
 #define HMI_NODE_OFFLINE_MS     20000U
 #define HMI_GW_TIMEOUT_MS       10000U
+
+/* Muc do su kien lich su canh bao */
+#define HMI_LOG_SEV_INFO        0U
+#define HMI_LOG_SEV_WARN        1U
+#define HMI_LOG_SEV_ALARM       2U
+#define HMI_LOG_SEV_OFFLINE     3U
 
 /* Bitmask bat/tat va canh bao 5 nguong */
 #define HMI_MASK_VOLT           (1U << 0)
@@ -135,12 +142,40 @@ typedef struct {
 } hmi_ack_info_t;
 
 typedef struct {
+    uint16_t period_s;      /* 2..60 s, mac dinh 5 s */
+    uint16_t temp_max;      /* 20..100 C, mac dinh 55 C */
+    uint16_t hum_max;       /* 30..100 %, mac dinh 85 % */
+    uint8_t en_mask;        /* HMI_MASK_TEMP | HMI_MASK_HUM */
+} hmi_gw_limits_t;
+
+typedef struct {
+    bool has_dht;           /* true khi Gateway co cam bien DHT gui len */
+    int16_t temp_x10;       /* 325 = 32.5 C */
+    uint16_t hum_pct;       /* 65 = 65 % */
+    uint8_t status;         /* 0x00 = OK; HMI_ST_DHT_ERR neu loi cam bien */
+    uint8_t warn_mask;
+    uint8_t alarm_mask;
+    hmi_gw_limits_t limits;
+} hmi_gw_env_t;
+
+typedef struct {
+    int64_t epoch_s;        /* 0 neu chua dong bo RTC */
+    uint32_t uptime_ms;     /* Moc thoi gian tu luc khoi dong de tu dien lai gio khi RTC dong bo */
+    uint8_t severity;       /* HMI_LOG_SEV_* */
+    uint8_t source_id;      /* 0=GW, 1..4=Node */
+    char text[44];          /* Noi dung su kien tieng Viet ngan gon */
+} hmi_alarm_log_entry_t;
+
+typedef struct {
     hmi_node_t nodes[HMI_NODE_COUNT];
     hmi_net_info_t net;
+    hmi_gw_env_t gw_env;
     hmi_ack_info_t last_ack;
     bool demo_mode;
     bool dark_theme;
     uint8_t brightness_pct;
+    uint8_t alarm_log_count;
+    uint32_t alarm_log_seq;
     uint32_t revision;      /* Tang moi khi du lieu thay doi */
 } hmi_model_t;
 
@@ -162,6 +197,8 @@ esp_err_t hmi_model_init(void);
 /* Gia tri mac dinh va gioi han bien cho nguong */
 void hmi_limits_defaults(hmi_node_limits_t *lim);
 void hmi_limits_clamp(hmi_node_limits_t *lim);
+void hmi_gw_limits_defaults(hmi_gw_limits_t *lim);
+void hmi_gw_limits_clamp(hmi_gw_limits_t *lim);
 
 /* Lay ban sao an toan (thread-safe) de LVGL hien thi */
 void hmi_model_get_snapshot(hmi_model_t *out);
@@ -191,8 +228,14 @@ void hmi_model_begin_wifi_scan(bool demo_mode);
 void hmi_model_apply_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid, uint32_t now_ms);
 void hmi_model_get_wifi_scan(hmi_wifi_scan_t *out);
 
+/* Lich su canh bao (toi da HMI_ALARM_LOG_MAX su kien, moi nhat dung dau) */
+uint8_t hmi_model_get_alarm_log(hmi_alarm_log_entry_t *out, uint8_t max_entries);
+void hmi_model_clear_alarm_log(void);
+
 /* Cap nhat cuc bo ngay khi nguoi dung thao tac tren giao dien */
 void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);
+void hmi_model_set_gw_limits(const hmi_gw_limits_t *lim);
+void hmi_model_apply_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status, uint32_t now_ms);
 void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
                              hmi_net_action_t action, uint32_t now_ms);
 void hmi_model_set_local_wifi_ssid(const char *ssid);
