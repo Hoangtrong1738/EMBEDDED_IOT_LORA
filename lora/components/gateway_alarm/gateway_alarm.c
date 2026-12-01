@@ -9,9 +9,11 @@ static bool s_alert_active;
 static bool s_net_connected;
 static bool s_link_led_on;
 static bool s_alarm_led_on;
+static bool s_sys_led_on;
 static bool s_state_initialized;
 static uint32_t s_last_link_toggle_ms;
 static uint32_t s_last_alarm_toggle_ms;
+static uint32_t s_last_sys_toggle_ms;
 
 static void advance_blink(uint32_t now_ms, uint32_t interval_ms,
                           uint32_t *last_toggle_ms, bool *led_on)
@@ -38,13 +40,15 @@ esp_err_t gateway_alarm_init(void)
     s_net_connected = false;
     s_link_led_on = false;
     s_alarm_led_on = false;
+    s_sys_led_on = false;
     s_state_initialized = false;
     s_last_link_toggle_ms = 0U;
     s_last_alarm_toggle_ms = 0U;
+    s_last_sys_toggle_ms = 0U;
 
     gpio_reset_pin(GATEWAY_LED_SYSTEM_PIN);
     gpio_set_direction(GATEWAY_LED_SYSTEM_PIN, GPIO_MODE_OUTPUT);
-    gpio_set_level(GATEWAY_LED_SYSTEM_PIN, GATEWAY_LED_ACTIVE_LEVEL);
+    gpio_set_level(GATEWAY_LED_SYSTEM_PIN, GATEWAY_LED_IDLE_LEVEL);
 
     gpio_reset_pin(GATEWAY_LED_LINK_PIN);
     gpio_set_direction(GATEWAY_LED_LINK_PIN, GPIO_MODE_OUTPUT);
@@ -73,6 +77,8 @@ void gateway_alarm_update(bool node_online, uint8_t alert_mask,
         s_alert_active = alert_active;
         s_alarm_led_on = alert_active;
         s_last_alarm_toggle_ms = now_ms;
+        s_sys_led_on = alert_active;
+        s_last_sys_toggle_ms = now_ms;
     }
 
 #if GATEWAY_BUZZER_PIN >= 0
@@ -118,6 +124,17 @@ void gateway_alarm_tick(uint32_t now_ms)
                       &s_last_alarm_toggle_ms, &s_alarm_led_on);
     }
 
+    /* LED IO38 (D3): binh thuong tat han; khi co canh bao vuot nguong nhay nhanh 300ms */
+    if (s_alert_active) {
+        advance_blink(now_ms, GATEWAY_SYS_ALERT_BLINK_MS,
+                      &s_last_sys_toggle_ms, &s_sys_led_on);
+    } else {
+        s_sys_led_on = false;
+    }
+
+    gpio_set_level(GATEWAY_LED_SYSTEM_PIN,
+                   s_sys_led_on ? GATEWAY_LED_ACTIVE_LEVEL
+                                : GATEWAY_LED_IDLE_LEVEL);
     gpio_set_level(GATEWAY_LED_LINK_PIN,
                    s_link_led_on ? GATEWAY_LED_ACTIVE_LEVEL
                                  : GATEWAY_LED_IDLE_LEVEL);

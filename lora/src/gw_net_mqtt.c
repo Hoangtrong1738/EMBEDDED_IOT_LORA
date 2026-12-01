@@ -22,6 +22,7 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_sntp.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -41,18 +42,26 @@ typedef enum {
     PUB_KIND_TELEMETRY = 0,
     PUB_KIND_CONFIG_SYNC,
     PUB_KIND_GW_STATE,
+    PUB_KIND_GW_ENV,
+    PUB_KIND_GW_ENV_CFG,
+    PUB_KIND_ALARM_CLEAR,
 } pub_kind_t;
 
 typedef struct {
-    pub_kind_t     kind;
-    gw_telemetry_t tlm;
-    int            rssi;
-    float          snr;
-    uint8_t        node_id;
-    gw_limits_t    lim;
+    pub_kind_t      kind;
+    gw_telemetry_t  tlm;
+    int             rssi;
+    float           snr;
+    uint8_t         node_id;
+    gw_limits_t     lim;
+    gw_env_limits_t gw_env_lim;
+    int16_t         gw_temp_x10;
+    uint16_t        gw_hum_pct;
+    bool            gw_dht_ok;
+    uint8_t         gw_alarm_mask;
     gw_net_status_t net;
-    char           src[12];
-    bool           node_synced;
+    char            src[12];
+    bool            node_synced;
 } mqtt_pub_msg_t;
 
 static SemaphoreHandle_t s_net_mutex = NULL;
@@ -674,6 +683,36 @@ static uint8_t parse_node_id_from_topic(const char *topic)
 
 static void handle_inbound_publish(const char *topic, const char *payload, bool retained)
 {
+    /* Lenh cai nguong DHT tu Gateway tu Web: lora_pzem_s3_2026/gateway/env_config */
+    if (strstr(topic, "/gateway/env_config") != NULL) {
+        if (retained || json_is_internal_src(payload)) return;
+        gw_env_limits_t lim;
+        gw_env_limits_defaults(&lim);
+        double v = 0.0;
+        bool any = false;
+        if (json_find_number(payload, "period_s", &v)) { lim.period_s = (uint16_t)llround(v); any = true; }
+        if (json_find_number(payload, "temp_max", &v)) { lim.temp_max = (uint16_t)llround(v); any = true; }
+        if (json_find_number(payload, "hum_max",  &v)) { lim.hum_max  = (uint16_t)llround(v); any = true; }
+        if (json_find_number(payload, "temp_en",  &v)) {
+            if (v != 0.0) lim.en_mask |= GW_LIMIT_MASK_TEMP;
+            else lim.en_mask &= (uint8_t)~GW_LIMIT_MASK_TEMP;
+            any = true;
+        }
+        if (json_find_number(payload, "hum_en",   &v)) {
+            if (v != 0.0) lim.en_mask |= GW_LIMIT_MASK_HUM;
+            else lim.en_mask &= (uint8_t)~GW_LIMIT_MASK_HUM;
+            any = true;
+        }
+        if (any && s_cb.on_mqtt_gw_env_cfg != NULL) {
+            gw_env_limits_clamp(&lim);
+            ESP_LOGI(TAG, "MQTT gateway env_config RX: per=%us T=%u H=%u mask=0x%02X",
+                     (unsigned)lim.period_s, (unsigned)lim.temp_max,
+                     (unsigned)lim.hum_max, (unsigned)lim.en_mask);
+            s_cb.on_mqtt_gw_env_cfg(&lim);
+        }
+        return;
+    }
+
     if (strstr(topic, "/config") == NULL || strstr(topic, "/config_state") != NULL) {
         return;
     }
@@ -702,6 +741,13 @@ static void handle_inbound_publish(const char *topic, const char *payload, bool 
                      has_mode ? 1U : 0U, (unsigned)mode,
                      has_mute ? 1U : 0U, mute_all ? 1U : 0U);
             s_cb.on_mqtt_gw_cmd(has_mode, mode, has_mute, mute_all);
+        }
+        if (json_find_number(payload, "clear_alarm", &v) && s_cb.on_mqtt_alarm_clear != NULL) {
+            int ci = (int)llround(v);
+            if (ci >= 0 && ci <= (int)GW_NODE_COUNT) {
+                ESP_LOGI(TAG, "MQTT alarm clear RX: src=%d", ci);
+                s_cb.on_mqtt_alarm_clear((uint8_t)ci);
+            }
         }
         return;
     }
@@ -814,6 +860,41 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
                  ssid_s, ip_s, op_s, m->src[0] ? m->src : "gw");
         *out_retain = true;
         return true;
+    } else if (m->kind == PUB_KIND_GW_ENV) {
+        snprintf(topic, topic_cap, "%s/gateway/env", GW_MQTT_TOPIC_PREFIX);
+        if (m->gw_dht_ok) {
+            snprintf(payload, pay_cap,
+                     "{\"temp\":%.1f,\"hum\":%u,\"dht_ok\":1,\"over_temp\":%u,\"over_hum\":%u,\"alarm\":%u}",
+                     (double)m->gw_temp_x10 / 10.0,
+                     (unsigned)m->gw_hum_pct,
+                     (m->gw_alarm_mask & GW_LIMIT_MASK_TEMP) ? 1U : 0U,
+                     (m->gw_alarm_mask & GW_LIMIT_MASK_HUM) ? 1U : 0U,
+                     m->gw_alarm_mask ? 1U : 0U);
+        } else {
+            snprintf(payload, pay_cap, "{\"temp\":null,\"hum\":null,\"dht_ok\":0,\"alarm\":0}");
+        }
+        *out_retain = false;
+        return true;
+    } else if (m->kind == PUB_KIND_GW_ENV_CFG) {
+        snprintf(topic, topic_cap, "%s/gateway/env_config", GW_MQTT_TOPIC_PREFIX);
+        snprintf(payload, pay_cap,
+                 "{\"period_s\":%u,\"temp_max\":%u,\"hum_max\":%u,\"temp_en\":%u,\"hum_en\":%u,\"src\":\"%.10s\"}",
+                 (unsigned)m->gw_env_lim.period_s,
+                 (unsigned)m->gw_env_lim.temp_max,
+                 (unsigned)m->gw_env_lim.hum_max,
+                 (m->gw_env_lim.en_mask & GW_LIMIT_MASK_TEMP) ? 1U : 0U,
+                 (m->gw_env_lim.en_mask & GW_LIMIT_MASK_HUM) ? 1U : 0U,
+                 m->src[0] ? m->src : "gw");
+        *out_retain = true;
+        return true;
+    } else if (m->kind == PUB_KIND_ALARM_CLEAR) {
+        snprintf(topic, topic_cap, "%s/gateway/alarm_event", GW_MQTT_TOPIC_PREFIX);
+        snprintf(payload, pay_cap,
+                 "{\"action\":\"clear\",\"src\":%u,\"origin\":\"%.10s\"}",
+                 (unsigned)m->node_id,
+                 m->src[0] ? m->src : "hmi");
+        *out_retain = false;
+        return true;
     }
     return false;
 }
@@ -851,7 +932,9 @@ static void net_mqtt_task(void *arg)
              mac[3], mac[4], mac[5]);
 
     char sub_topic[64];
+    char sub_env_topic[64];
     snprintf(sub_topic, sizeof(sub_topic), "%s/+/config", GW_MQTT_TOPIC_PREFIX);
+    snprintf(sub_env_topic, sizeof(sub_env_topic), "%s/gateway/env_config", GW_MQTT_TOPIC_PREFIX);
 
     int sock = -1;
     uint8_t rx_buf[MQTT_RX_BUF_SIZE];
@@ -865,8 +948,10 @@ static void net_mqtt_task(void *arg)
     uint32_t last_rx_ms = 0U;
     uint32_t last_rssi_poll_ms = 0U;
     bool ping_outstanding = false;
+    (void)esp_task_wdt_add(NULL);
 
     for (;;) {
+        (void)esp_task_wdt_reset();
         const uint32_t t = now_ms();
         gw_net_mode_t mode;
         gw_net_active_t active;
@@ -894,6 +979,7 @@ static void net_mqtt_task(void *arg)
 
         if (scan_req) {
             wifi_perform_scan_and_notify();
+            (void)esp_task_wdt_reset();
         }
 
         /* 1) Quan ly ket noi Wi-Fi */
@@ -929,6 +1015,7 @@ static void net_mqtt_task(void *arg)
         /* 1.5) Quan ly module 4G SIMCom A7670C (khong block Wi-Fi) */
         const bool enable_4g = (mode == GW_NET_MODE_4G || mode == GW_NET_MODE_AUTO);
         gw_modem_tick(enable_4g);
+        (void)esp_task_wdt_reset();
 
         /* Cap nhat kenh Uplink dang hoat dong (AUTO uu tien Wi-Fi, mat Wi-Fi tu chuyen 4G) */
         bool act_changed = false;
@@ -959,6 +1046,7 @@ static void net_mqtt_task(void *arg)
                     if (gw_modem_mqtt_connect(client_id_4g, GW_MQTT_BROKER_HOST,
                                               GW_MQTT_BROKER_PORT, GW_MQTT_KEEPALIVE_S,
                                               sub_topic)) {
+                        (void)gw_modem_mqtt_subscribe(sub_env_topic);
                         backoff_4g_ms = 2000U;
                         mqtt_set_connected(true);
                     } else {
@@ -992,12 +1080,14 @@ static void net_mqtt_task(void *arg)
             ESP_LOGI(TAG, "Connecting MQTT %s:%d as %s...",
                      GW_MQTT_BROKER_HOST, GW_MQTT_BROKER_PORT, client_id);
             sock = tcp_connect_broker(GW_MQTT_BROKER_HOST, GW_MQTT_BROKER_PORT);
+            (void)esp_task_wdt_reset();
             bool ok = false;
             if (sock >= 0 && mqtt_send_connect(sock, client_id, GW_MQTT_KEEPALIVE_S)) {
                 uint8_t connack[4] = {0};
                 ssize_t r = recv(sock, connack, sizeof(connack), 0);
                 if (r == 4 && connack[0] == 0x20U && connack[1] == 0x02U && connack[3] == 0x00U) {
-                    ok = mqtt_send_subscribe(sock, next_pkt_id++, sub_topic);
+                    ok = mqtt_send_subscribe(sock, next_pkt_id++, sub_topic) &&
+                         mqtt_send_subscribe(sock, next_pkt_id++, sub_env_topic);
                 }
             }
             if (!ok) {
@@ -1318,5 +1408,45 @@ void gw_net_publish_gw_state(const char *src)
     m.net = s_status;
     unlock_net();
     strlcpy(m.src, (src && src[0]) ? src : "gw", sizeof(m.src));
+    (void)xQueueSend(s_pub_queue, &m, 0);
+}
+
+void gw_net_publish_gw_env(int16_t temp_x10, uint16_t hum_pct, bool dht_ok, uint8_t alarm_mask)
+{
+    if (s_pub_queue == NULL) return;
+    bool connected = false;
+    lock_net();
+    connected = s_status.mqtt_ok;
+    unlock_net();
+    if (!connected) return;
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_GW_ENV;
+    m.gw_temp_x10 = temp_x10;
+    m.gw_hum_pct = hum_pct;
+    m.gw_dht_ok = dht_ok;
+    m.gw_alarm_mask = alarm_mask;
+    (void)xQueueSend(s_pub_queue, &m, 0);
+}
+
+void gw_net_publish_gw_env_config(const gw_env_limits_t *lim, const char *src)
+{
+    if (lim == NULL || s_pub_queue == NULL) return;
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_GW_ENV_CFG;
+    m.gw_env_lim = *lim;
+    strlcpy(m.src, (src && src[0]) ? src : "gw", sizeof(m.src));
+    (void)xQueueSend(s_pub_queue, &m, 0);
+}
+
+void gw_net_publish_alarm_clear(uint8_t src, const char *origin)
+{
+    if (s_pub_queue == NULL) return;
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_ALARM_CLEAR;
+    m.node_id = src;
+    strlcpy(m.src, (origin && origin[0]) ? origin : "hmi", sizeof(m.src));
     (void)xQueueSend(s_pub_queue, &m, 0);
 }

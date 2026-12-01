@@ -19,6 +19,8 @@ typedef struct {
     void (*on_mqtt_config)(uint8_t node_id, const gw_limits_patch_t *patch);
     void (*on_mqtt_gw_cmd)(bool has_mode, gw_net_mode_t mode,
                            bool has_mute, bool mute_all);
+    void (*on_mqtt_gw_env_cfg)(const gw_env_limits_t *lim);
+    void (*on_mqtt_alarm_clear)(uint8_t src);
     void (*on_net_changed)(void);
     void (*on_wifi_scan_done)(const gw_wifi_ap_t *aps, uint8_t count);
 } gw_net_callbacks_t;
@@ -36,3 +38,6 @@ void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr);
 void gw_net_publish_config_state(uint8_t node_id, const gw_limits_t *lim,
                                  const char *src, bool node_synced);
 void gw_net_publish_gw_state(const char *src);
+void gw_net_publish_gw_env(int16_t temp_x10, uint16_t hum_pct, bool dht_ok, uint8_t alarm_mask);
+void gw_net_publish_gw_env_config(const gw_env_limits_t *lim, const char *src);
+void gw_net_publish_alarm_clear(uint8_t src, const char *origin);

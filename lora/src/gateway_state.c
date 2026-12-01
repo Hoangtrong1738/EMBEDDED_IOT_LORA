@@ -4,7 +4,7 @@
 
 uint32_t gateway_state_offline_timeout_ms(uint16_t period_s)
 {
-    uint32_t dyn = (uint32_t)period_s * 2500U;
+    uint32_t dyn = (uint32_t)period_s * 1500U;
     return (dyn > GW_OFFLINE_MIN_MS) ? dyn : GW_OFFLINE_MIN_MS;
 }
 

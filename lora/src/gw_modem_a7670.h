@@ -40,6 +40,7 @@ void gw_modem_request_reset(void);
 /* Quan ly phien MQTT tich hop tren A7670C (AT+CMQTT*) */
 bool gw_modem_mqtt_connect(const char *client_id, const char *host, int port,
                            uint16_t keepalive_s, const char *sub_topic);
+bool gw_modem_mqtt_subscribe(const char *sub_topic);
 bool gw_modem_mqtt_publish(const char *topic, const char *payload, bool retain);
 void gw_modem_mqtt_disconnect(void);
 bool gw_modem_mqtt_is_connected(void);

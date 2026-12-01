@@ -15,6 +15,8 @@ static const char *TAG = "hmi_model";
 #define HMI_MIN_VALID_EPOCH 1700000000LL
 #define HMI_GW_NVS_NS       "gw_cfg"
 #define HMI_GW_NVS_KEY      "gw_lim_v1"
+#define HMI_KWH_NVS_NS      "hmi_kwh"
+#define HMI_KWH_NVS_KEY     "day7_v1"
 
 static SemaphoreHandle_t s_mutex = NULL;
 static hmi_model_t s_model;
@@ -27,6 +29,10 @@ static hmi_wifi_scan_t s_wifi_scan = {0};
 static hmi_alarm_log_entry_t s_alarm_log[HMI_ALARM_LOG_MAX];
 static uint8_t s_alarm_log_head = 0U;   /* vi tri ghi tiep theo */
 static uint8_t s_alarm_log_count = 0U;  /* so phan tu hien co (0..HMI_ALARM_LOG_MAX) */
+static hmi_energy_day_t s_energy_days[HMI_ENERGY_DAYS];
+static uint32_t s_energy_last_wh[HMI_NODE_COUNT];
+static bool s_energy_has_last[HMI_NODE_COUNT];
+static uint32_t s_energy_unsaved_wh = 0U;
 
 static void alarm_log_push_locked(uint8_t severity, uint8_t source_id, const char *text)
 {
@@ -84,7 +90,7 @@ void hmi_limits_defaults(hmi_node_limits_t *lim)
 
 static uint32_t node_offline_timeout_ms(uint16_t period_s)
 {
-    const uint32_t dyn = (uint32_t)period_s * 2500U;
+    const uint32_t dyn = (uint32_t)period_s * 1500U;
     return (dyn > HMI_NODE_OFFLINE_MS) ? dyn : HMI_NODE_OFFLINE_MS;
 }
 
@@ -122,10 +128,19 @@ void hmi_gw_limits_clamp(hmi_gw_limits_t *lim)
 
 static void eval_gw_env_locked(hmi_gw_env_t *g)
 {
+    static bool s_prev_gw_dht_err = false;
     const uint8_t prev_alarm = g->alarm_mask;
     g->warn_mask = 0U;
     g->alarm_mask = 0U;
-    if (!g->has_dht || (g->status & HMI_ST_DHT_ERR) != 0U) {
+    if (!g->has_dht) {
+        return;
+    }
+    const bool dht_err = ((g->status & HMI_ST_DHT_ERR) != 0U);
+    if (dht_err) {
+        if (g == &s_model.gw_env && !s_prev_gw_dht_err) {
+            s_prev_gw_dht_err = true;
+            alarm_log_push_locked(HMI_LOG_SEV_OFFLINE, 0U, "GW: Lỗi cảm biến DHT11");
+        }
         return;
     }
     if ((g->limits.en_mask & HMI_MASK_TEMP) != 0U && g->temp_x10 > 0) {
@@ -149,6 +164,10 @@ static void eval_gw_env_locked(hmi_gw_env_t *g)
             snprintf(msg, sizeof(msg), "GW: Quá ẩm %u%% (>%u%%)", (unsigned)g->hum_pct, (unsigned)g->limits.hum_max);
             alarm_log_push_locked(HMI_LOG_SEV_ALARM, 0U, msg);
         }
+        if (g->alarm_mask == 0U && (prev_alarm != 0U || s_prev_gw_dht_err)) {
+            alarm_log_push_locked(HMI_LOG_SEV_INFO, 0U, "GW: Phục hồi an toàn");
+        }
+        s_prev_gw_dht_err = false;
     }
 }
 
@@ -186,6 +205,74 @@ static void gw_limits_save_nvs(const hmi_gw_limits_t *lim)
         (void)nvs_commit(h);
     }
     nvs_close(h);
+}
+
+static uint32_t tm_to_ymd(const struct tm *ti)
+{
+    return (uint32_t)((ti->tm_year + 1900) * 10000 + (ti->tm_mon + 1) * 100 + ti->tm_mday);
+}
+
+static uint32_t current_ymd_or_zero(void)
+{
+    const time_t now_s = time(NULL);
+    if ((int64_t)now_s < HMI_MIN_VALID_EPOCH) return 0U;
+    struct tm ti = {0};
+    localtime_r(&now_s, &ti);
+    return tm_to_ymd(&ti);
+}
+
+static void energy_load_nvs(void)
+{
+    memset(s_energy_days, 0, sizeof(s_energy_days));
+    memset(s_energy_last_wh, 0, sizeof(s_energy_last_wh));
+    memset(s_energy_has_last, 0, sizeof(s_energy_has_last));
+    s_energy_unsaved_wh = 0U;
+
+    nvs_handle_t h;
+    if (nvs_open(HMI_KWH_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    hmi_energy_day_t saved[HMI_ENERGY_DAYS];
+    size_t len = sizeof(saved);
+    if (nvs_get_blob(h, HMI_KWH_NVS_KEY, saved, &len) == ESP_OK && len == sizeof(saved)) {
+        memcpy(s_energy_days, saved, sizeof(s_energy_days));
+    }
+    nvs_close(h);
+}
+
+static void energy_save_nvs(const hmi_energy_day_t snap[HMI_ENERGY_DAYS])
+{
+    nvs_handle_t h;
+    if (nvs_open(HMI_KWH_NVS_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_set_blob(h, HMI_KWH_NVS_KEY, snap, sizeof(hmi_energy_day_t) * HMI_ENERGY_DAYS) == ESP_OK) {
+        (void)nvs_commit(h);
+    }
+    nvs_close(h);
+}
+
+/* Chuan hoa cua so 7 ngay theo ngay RTC hien tai (tra ve true neu vua sang ngay moi) */
+static bool energy_sync_today_locked(uint32_t today_ymd)
+{
+    if (today_ymd == 0U) return false;
+    const uint32_t last_ymd = s_energy_days[HMI_ENERGY_DAYS - 1U].yyyymmdd;
+    if (last_ymd == today_ymd) {
+        return false;
+    }
+    if (last_ymd == 0U) {
+        s_energy_days[HMI_ENERGY_DAYS - 1U].yyyymmdd = today_ymd;
+        return true;
+    }
+    if (today_ymd > last_ymd) {
+        /* Dich cua so 7 ngay ve truoc 1 o cho ngay moi */
+        memmove(&s_energy_days[0], &s_energy_days[1],
+                sizeof(hmi_energy_day_t) * (HMI_ENERGY_DAYS - 1U));
+        memset(&s_energy_days[HMI_ENERGY_DAYS - 1U], 0, sizeof(hmi_energy_day_t));
+        s_energy_days[HMI_ENERGY_DAYS - 1U].yyyymmdd = today_ymd;
+        return true;
+    }
+    return false;
 }
 
 static void log_node_transition_locked(const hmi_node_t *n, hmi_node_state_t prev_st, uint8_t prev_alarm)
@@ -407,6 +494,7 @@ static void init_default_state_locked(void)
     strlcpy(s_model.net.operator_name, "--", sizeof(s_model.net.operator_name));
     memset(&s_model.gw_env, 0, sizeof(s_model.gw_env));
     gw_limits_load_nvs(&s_model.gw_env.limits);
+    energy_load_nvs();
     s_model.dark_theme = true; /* Mac dinh Phuong an 1: SCADA Midnight Slate (Nen Toi) */
     s_model.brightness_pct = 100U;
     s_model.revision = 1U;
@@ -466,6 +554,33 @@ void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
     n->current_ma = current_ma;
     n->power_mw = power_mw;
     n->energy_wh = energy_wh;
+    bool need_nvs_save = false;
+    hmi_energy_day_t nvs_snap[HMI_ENERGY_DAYS];
+    {
+        const uint8_t idx = (uint8_t)(node_id - 1U);
+        const uint32_t today_ymd = current_ymd_or_zero();
+        if (energy_sync_today_locked(today_ymd)) {
+            need_nvs_save = true;
+        }
+        if (s_energy_has_last[idx]) {
+            if (energy_wh > s_energy_last_wh[idx]) {
+                const uint32_t delta = energy_wh - s_energy_last_wh[idx];
+                if (delta < 50000U) {
+                    s_energy_days[HMI_ENERGY_DAYS - 1U].wh[idx] += delta;
+                    s_energy_unsaved_wh += delta;
+                    if (s_energy_unsaved_wh >= 10U) { /* Luu NVS moi >= 0.01 kWh */
+                        s_energy_unsaved_wh = 0U;
+                        need_nvs_save = true;
+                    }
+                }
+            }
+        }
+        s_energy_last_wh[idx] = energy_wh;
+        s_energy_has_last[idx] = true;
+        if (need_nvs_save) {
+            memcpy(nvs_snap, s_energy_days, sizeof(nvs_snap));
+        }
+    }
     n->temp_x10 = temp_x10;
     n->hum_pct = hum_pct;
     n->status = status;
@@ -483,6 +598,9 @@ void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
         s_model.revision++;
     }
     unlock_model();
+    if (need_nvs_save) {
+        energy_save_nvs(nvs_snap);
+    }
 }
 
 void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms)
@@ -1005,6 +1123,65 @@ void hmi_model_clear_alarm_log(void)
     s_model.alarm_log_count = 0U;
     s_model.alarm_log_seq++;
     s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_clear_alarm_log_source(uint8_t source_id)
+{
+    if (source_id == 0U) {
+        hmi_model_clear_alarm_log();
+        return;
+    }
+    static hmi_alarm_log_entry_t s_kept[HMI_ALARM_LOG_MAX];
+    lock_model();
+    uint8_t kept_cnt = 0U;
+    /* Duyet tu cu nhat -> moi nhat de giu nguyen thu tu ring buffer */
+    const uint8_t oldest = (s_alarm_log_count < HMI_ALARM_LOG_MAX) ? 0U : s_alarm_log_head;
+    for (uint8_t i = 0U; i < s_alarm_log_count; ++i) {
+        const uint8_t idx = (uint8_t)((oldest + i) % HMI_ALARM_LOG_MAX);
+        if (s_alarm_log[idx].source_id != source_id) {
+            s_kept[kept_cnt++] = s_alarm_log[idx];
+        }
+    }
+    memset(s_alarm_log, 0, sizeof(s_alarm_log));
+    for (uint8_t i = 0U; i < kept_cnt; ++i) {
+        s_alarm_log[i] = s_kept[i];
+    }
+    s_alarm_log_head = (uint8_t)(kept_cnt % HMI_ALARM_LOG_MAX);
+    s_alarm_log_count = kept_cnt;
+    s_model.alarm_log_count = kept_cnt;
+    s_model.alarm_log_seq++;
+    s_model.revision++;
+    unlock_model();
+}
+
+void hmi_model_get_energy_7d(hmi_energy_7d_t *out)
+{
+    if (out == NULL) return;
+    memset(out, 0, sizeof(*out));
+    lock_model();
+    for (uint8_t i = 0U; i < HMI_NODE_COUNT; ++i) {
+        out->cum_wh[i] = s_model.nodes[i].has_data ? s_model.nodes[i].energy_wh : 0U;
+    }
+    const time_t now_s = time(NULL);
+    if ((int64_t)now_s >= HMI_MIN_VALID_EPOCH) {
+        for (uint8_t d = 0U; d < HMI_ENERGY_DAYS; ++d) {
+            const int days_ago = (int)(HMI_ENERGY_DAYS - 1U - d);
+            const time_t ts = now_s - (time_t)days_ago * 86400;
+            struct tm ti = {0};
+            localtime_r(&ts, &ti);
+            const uint32_t ymd = tm_to_ymd(&ti);
+            out->days[d].yyyymmdd = ymd;
+            for (uint8_t k = 0U; k < HMI_ENERGY_DAYS; ++k) {
+                if (s_energy_days[k].yyyymmdd == ymd) {
+                    memcpy(out->days[d].wh, s_energy_days[k].wh, sizeof(out->days[d].wh));
+                    break;
+                }
+            }
+        }
+    } else {
+        memcpy(out->days, s_energy_days, sizeof(out->days));
+    }
     unlock_model();
 }
 

@@ -22,6 +22,7 @@
 #define GATEWAY_LINK_BLINK_MS          700U
 #define GATEWAY_OFFLINE_ALARM_BLINK_MS 600U
 #define GATEWAY_ALERT_BLINK_MS         400U
+#define GATEWAY_SYS_ALERT_BLINK_MS     300U
 
 /* Coi bao dong BZ1 qua Q1 (2N3904) + R4 (1k) tai IO3 */
 #define GATEWAY_BUZZER_PIN       3
@@ -48,6 +49,9 @@
 #define GATEWAY_UART2_RX_PIN     16
 #define GATEWAY_HMI_BAUD_RATE    115200U
 #define GATEWAY_HMI_NET_PERIOD_MS 2500U
+
+/* Cam bien nhiet do - do am DHT11 tren tu Gateway tai GPIO47 (J1, tranh LED RGB tren IO48) */
+#define GATEWAY_DHT11_PIN        47
 
 /* Bus I2C0 tren J1 (du phong) */
 #define GATEWAY_I2C_SCL_PIN      48

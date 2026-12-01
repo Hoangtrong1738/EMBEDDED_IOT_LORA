@@ -8,6 +8,7 @@
 #include "driver/uart.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -184,6 +185,13 @@ esp_err_t gw_hmi_send_off(uint8_t node_id)
     return send_line(buf);
 }
 
+esp_err_t gw_hmi_send_alarm_clear(uint8_t src)
+{
+    char buf[24];
+    snprintf(buf, sizeof(buf), "ALMCLEAR,%u", (unsigned)src);
+    return send_line(buf);
+}
+
 esp_err_t gw_hmi_send_dbg(const char *msg)
 {
     if (msg == NULL || msg[0] == '\0') return ESP_ERR_INVALID_ARG;
@@ -199,6 +207,24 @@ esp_err_t gw_hmi_send_ack(const char *cmd, uint8_t id, uint8_t err)
     if (cmd == NULL) return ESP_ERR_INVALID_ARG;
     char buf[64];
     snprintf(buf, sizeof(buf), "ACK,%s,%u,%u", cmd, (unsigned)id, (unsigned)err);
+    return send_line(buf);
+}
+
+esp_err_t gw_hmi_send_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status)
+{
+    char buf[64];
+    snprintf(buf, sizeof(buf), "GWENV,%d,%u,%u",
+             (int)temp_x10, (unsigned)hum_pct, (unsigned)status);
+    return send_line(buf);
+}
+
+esp_err_t gw_hmi_send_gw_lim(const gw_env_limits_t *lim)
+{
+    if (lim == NULL) return ESP_ERR_INVALID_ARG;
+    char buf[64];
+    snprintf(buf, sizeof(buf), "GWLIM,%u,%u,%u,0x%02X",
+             (unsigned)lim->period_s, (unsigned)lim->temp_max,
+             (unsigned)lim->hum_max, (unsigned)lim->en_mask);
     return send_line(buf);
 }
 
@@ -276,6 +302,26 @@ static void process_rx_line(char *line)
         return;
     }
 
+    /* GWSET,<period_s>,<temp_max>,<hum_max>,<en_mask> */
+    if (strcmp(f[0], "GWSET") == 0 && n >= 5) {
+        gw_env_limits_t lim;
+        gw_env_limits_defaults(&lim);
+        lim.period_s = (uint16_t)strtoul(f[1], NULL, 10);
+        lim.temp_max = (uint16_t)strtoul(f[2], NULL, 10);
+        lim.hum_max  = (uint16_t)strtoul(f[3], NULL, 10);
+        lim.en_mask  = (uint8_t)strtoul(f[4], NULL, 0);
+        gw_env_limits_clamp(&lim);
+        if (s_cb.on_set_gw_env != NULL) s_cb.on_set_gw_env(&lim);
+        return;
+    }
+
+    /* ALMCLEAR[,<src>] - Dong bo 2 chieu xoa lich su canh bao (0=tat ca, 1..4=Node) */
+    if (strcmp(f[0], "ALMCLEAR") == 0) {
+        const uint8_t src = (n >= 2) ? (uint8_t)strtoul(f[1], NULL, 10) : 0U;
+        if (s_cb.on_alarm_clear != NULL) s_cb.on_alarm_clear(src);
+        return;
+    }
+
     ESP_LOGD(TAG, "Ignored HMI line: %s", f[0]);
 }
 
@@ -285,8 +331,10 @@ static void gw_hmi_rx_task(void *arg)
     uint8_t chunk[64];
     char line[HMI_LINE_BUF_SIZE];
     size_t pos = 0U;
+    (void)esp_task_wdt_add(NULL);
 
     for (;;) {
+        (void)esp_task_wdt_reset();
         const int rd = uart_read_bytes(GATEWAY_HMI_UART_NUM, chunk, sizeof(chunk),
                                        pdMS_TO_TICKS(50));
         if (rd <= 0) continue;

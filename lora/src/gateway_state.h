@@ -5,8 +5,8 @@
 
 #include "gateway_protocol.h"
 
-#define GW_HEARTBEAT_PERIOD_MS  10000U
-#define GW_OFFLINE_MIN_MS       20000U
+#define GW_HEARTBEAT_PERIOD_MS  5000U
+#define GW_OFFLINE_MIN_MS       12000U
 
 typedef struct {
     gw_rx_state_t rx;

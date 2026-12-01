@@ -21,6 +21,27 @@ esp_err_t gw_nvs_init(void)
     return err;
 }
 
+void gw_env_limits_defaults(gw_env_limits_t *lim)
+{
+    if (lim == NULL) return;
+    lim->period_s = 5U;
+    lim->temp_max = 55U;
+    lim->hum_max  = 85U;
+    lim->en_mask  = (uint8_t)(GW_LIMIT_MASK_TEMP | GW_LIMIT_MASK_HUM);
+}
+
+void gw_env_limits_clamp(gw_env_limits_t *lim)
+{
+    if (lim == NULL) return;
+    if (lim->period_s < 2U) lim->period_s = 2U;
+    if (lim->period_s > 60U) lim->period_s = 60U;
+    if (lim->temp_max < 20U) lim->temp_max = 20U;
+    if (lim->temp_max > 100U) lim->temp_max = 100U;
+    if (lim->hum_max < 30U) lim->hum_max = 30U;
+    if (lim->hum_max > 100U) lim->hum_max = 100U;
+    lim->en_mask &= (uint8_t)(GW_LIMIT_MASK_TEMP | GW_LIMIT_MASK_HUM);
+}
+
 void gw_nvs_defaults(gw_nvs_config_t *cfg)
 {
     if (cfg == NULL) return;
@@ -28,6 +49,7 @@ void gw_nvs_defaults(gw_nvs_config_t *cfg)
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
         gw_limits_defaults(&cfg->limits[i]);
     }
+    gw_env_limits_defaults(&cfg->gw_env_lim);
     cfg->net_mode = GW_NET_MODE_AUTO;
     cfg->mqtt_en = true;
     cfg->gw_buzzer_en = true;
@@ -80,6 +102,15 @@ esp_err_t gw_nvs_load(gw_nvs_config_t *cfg)
         cfg->limits[i].buzzer = cfg->gw_buzzer_en ? 1U : 0U;
     }
 
+    {
+        gw_env_limits_t saved_env;
+        size_t sz = sizeof(saved_env);
+        if (nvs_get_blob(h, "gw_env_lim", &saved_env, &sz) == ESP_OK && sz == sizeof(saved_env)) {
+            gw_env_limits_clamp(&saved_env);
+            cfg->gw_env_lim = saved_env;
+        }
+    }
+
     nvs_close(h);
     ESP_LOGI(TAG, "Loaded NVS: mode=%u mqtt=%u bz=%u ssid='%s'",
              (unsigned)cfg->net_mode, (unsigned)cfg->mqtt_en,
@@ -106,6 +137,22 @@ esp_err_t gw_nvs_save_limits(uint8_t node_id, const gw_limits_t *lim)
     if (err == ESP_OK) {
         err = nvs_commit(h);
     }
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t gw_nvs_save_gw_env_limits(const gw_env_limits_t *lim)
+{
+    if (lim == NULL) return ESP_ERR_INVALID_ARG;
+    gw_env_limits_t clean = *lim;
+    gw_env_limits_clamp(&clean);
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(GW_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+
+    err = nvs_set_blob(h, "gw_env_lim", &clean, sizeof(clean));
+    if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
 }

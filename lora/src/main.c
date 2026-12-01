@@ -5,8 +5,12 @@
 
 #include "board_config.h"
 #include "driver/gpio.h"
+#include "driver/rmt_tx.h"
 #include "esp_err.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
+#include "esp_system.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -14,6 +18,7 @@
 #include "gateway_alarm.h"
 #include "gateway_protocol.h"
 #include "gateway_state.h"
+#include "gw_dht11.h"
 #include "gw_hmi_uart.h"
 #include "gw_limits.h"
 #include "gw_net_mqtt.h"
@@ -42,6 +47,11 @@ typedef enum {
     APP_EV_HMI_WIFI_SCAN,
     APP_EV_MQTT_CONFIG,
     APP_EV_MQTT_GW_CMD,
+    APP_EV_MQTT_GW_ENV_CFG,
+    APP_EV_HMI_SET_GW_ENV,
+    APP_EV_HMI_ALARM_CLEAR,
+    APP_EV_MQTT_ALARM_CLEAR,
+    APP_EV_GW_DHT,
     APP_EV_NET_CHANGED,
 } app_event_type_t;
 
@@ -54,6 +64,10 @@ typedef struct {
     int              rssi;
     float            snr;
     gw_limits_t      limits;
+    gw_env_limits_t  gw_env_lim;
+    int16_t          dht_temp_x10;
+    uint16_t         dht_hum_pct;
+    bool             dht_ok;
     gw_limits_patch_t patch;
     gw_net_mode_t    net_mode;
     bool             mqtt_en;
@@ -82,6 +96,7 @@ typedef struct {
 static QueueHandle_t s_app_events = NULL;
 static QueueHandle_t s_radio_controls = NULL;
 static TaskHandle_t s_radio_task = NULL;
+static volatile uint16_t s_gw_dht_period_s = 5U;
 
 static uint32_t now_ms(void)
 {
@@ -116,6 +131,16 @@ static void cb_hmi_set_limits(uint8_t node_id, const gw_limits_t *limits)
     post_app_event(&ev);
 }
 
+static void cb_hmi_set_gw_env(const gw_env_limits_t *limits)
+{
+    if (limits == NULL) return;
+    app_event_t ev = {
+        .type = APP_EV_HMI_SET_GW_ENV,
+        .gw_env_lim = *limits,
+    };
+    post_app_event(&ev);
+}
+
 static void cb_hmi_set_net(gw_net_mode_t mode, bool mqtt_en, bool gw_bz, gw_hmi_net_action_t action)
 {
     app_event_t ev = {
@@ -139,6 +164,24 @@ static void cb_hmi_set_wifi(const char *ssid, const char *pass)
 static void cb_hmi_wifi_scan(void)
 {
     app_event_t ev = { .type = APP_EV_HMI_WIFI_SCAN };
+    post_app_event(&ev);
+}
+
+static void cb_hmi_alarm_clear(uint8_t src)
+{
+    app_event_t ev = {
+        .type = APP_EV_HMI_ALARM_CLEAR,
+        .node_id = src,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_mqtt_alarm_clear(uint8_t src)
+{
+    app_event_t ev = {
+        .type = APP_EV_MQTT_ALARM_CLEAR,
+        .node_id = src,
+    };
     post_app_event(&ev);
 }
 
@@ -173,6 +216,16 @@ static void cb_mqtt_gw_cmd(bool has_mode, gw_net_mode_t mode,
         .net_mode = mode,
         .has_mute = has_mute,
         .mute_all = mute_all,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_mqtt_gw_env_cfg(const gw_env_limits_t *lim)
+{
+    if (lim == NULL) return;
+    app_event_t ev = {
+        .type = APP_EV_MQTT_GW_ENV_CFG,
+        .gw_env_lim = *lim,
     };
     post_app_event(&ev);
 }
@@ -325,8 +378,10 @@ static void gateway_radio_task(void *argument)
     ESP_LOGI(TAG, "LoRa ready: 433 MHz SF7 BW125 CR4/5 DIO0 GPIO%d (4-Node)",
              LORA_DIO0_PIN);
     (void)gw_hmi_send_dbg("LoRa SX1278 ready 433MHz");
+    (void)esp_task_wdt_add(NULL);
 
     for (;;) {
+        (void)esp_task_wdt_reset();
         TickType_t receive_window = pdMS_TO_TICKS(20U);
         if (!lora_received() && xQueueReceive(s_radio_controls, &control, 0U) == pdTRUE) {
             if (control.pre_delay_ms > 0U) {
@@ -373,21 +428,38 @@ static void queue_lora_config(uint8_t node_id, const gateway_state_t *st,
     }
 }
 
+static uint8_t s_gw_env_alarm_mask = 0U;
+
+static uint8_t eval_gw_dht_alarm(bool dht_ok, int16_t temp_x10, uint16_t hum_pct,
+                                 const gw_env_limits_t *lim)
+{
+    if (!dht_ok || lim == NULL) return 0U;
+    uint8_t mask = 0U;
+    if ((lim->en_mask & GW_LIMIT_MASK_TEMP) && temp_x10 >= (int16_t)(lim->temp_max * 10U)) {
+        mask |= GW_LIMIT_MASK_TEMP;
+    }
+    if ((lim->en_mask & GW_LIMIT_MASK_HUM) && hum_pct >= lim->hum_max) {
+        mask |= GW_LIMIT_MASK_HUM;
+    }
+    return mask;
+}
+
 static void update_aggregate_alarm(const gateway_state_t nodes[GW_NODE_COUNT],
                                    const gw_limits_t limits[GW_NODE_COUNT],
                                    bool gw_buzzer_en, uint32_t now)
 {
     static uint8_t s_prev_state = 0xFFU;
     bool any_online = false;
-    uint8_t combined_alerts = 0U;
+    uint8_t combined_alerts = s_gw_env_alarm_mask;
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
         if (gateway_state_online(&nodes[i], limits[i].period_s, now)) {
             any_online = true;
             combined_alerts |= nodes[i].last_alert_mask;
         }
     }
-    const bool sound = gateway_alarm_should_sound(any_online, combined_alerts, gw_buzzer_en);
-    const uint8_t cur_state = (uint8_t)((any_online ? 1U : 0U) |
+    const bool gw_has_source = any_online || (s_gw_env_alarm_mask != 0U);
+    const bool sound = gateway_alarm_should_sound(gw_has_source, combined_alerts, gw_buzzer_en);
+    const uint8_t cur_state = (uint8_t)((gw_has_source ? 1U : 0U) |
                                         (combined_alerts ? 2U : 0U) |
                                         (gw_buzzer_en ? 4U : 0U) |
                                         (sound ? 8U : 0U));
@@ -395,12 +467,12 @@ static void update_aggregate_alarm(const gateway_state_t nodes[GW_NODE_COUNT],
         s_prev_state = cur_state;
         char d[80];
         snprintf(d, sizeof(d), "ALM on=%u mask=0x%02X bzGW=%u bzN1=%u -> IO3=%u",
-                 any_online ? 1U : 0U, (unsigned)combined_alerts,
+                 gw_has_source ? 1U : 0U, (unsigned)combined_alerts,
                  gw_buzzer_en ? 1U : 0U, (unsigned)limits[0].buzzer_node,
                  sound ? 1U : 0U);
         (void)gw_hmi_send_dbg(d);
     }
-    gateway_alarm_update(any_online, combined_alerts, gw_buzzer_en, now);
+    gateway_alarm_update(gw_has_source, combined_alerts, gw_buzzer_en, now);
 }
 
 static void push_net_to_hmi(void)
@@ -502,6 +574,11 @@ static void gateway_process_task(void *argument)
     uint32_t last_time_tx_ms = 0U;
     bool prev_mqtt_ok = false;
     bool time_pushed_once = false;
+    bool gw_dht_ever_ok = false;
+    bool gw_dht_ok = false;
+    int16_t gw_dht_temp_x10 = 0;
+    uint16_t gw_dht_hum_pct = 0U;
+    uint8_t gw_dht_fails = 0U;
 
     const uint32_t boot_ms = now_ms();
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
@@ -511,8 +588,10 @@ static void gateway_process_task(void *argument)
         (void)gateway_state_queue_config(&nodes[i]);
     }
     gateway_alarm_update(false, 0U, cfg.gw_buzzer_en, boot_ms);
+    (void)esp_task_wdt_add(NULL);
 
     for (;;) {
+        (void)esp_task_wdt_reset();
         const uint32_t now = now_ms();
         if (xQueueReceive(s_app_events, &ev, pdMS_TO_TICKS(100U)) == pdTRUE) {
             switch (ev.type) {
@@ -618,7 +697,80 @@ static void gateway_process_task(void *argument)
                         (void)gw_hmi_send_ack("NODESYNC", nid, 0U);
                     }
                 }
+                (void)gw_hmi_send_gw_lim(&cfg.gw_env_lim);
+                if (gw_dht_ever_ok || gw_dht_fails >= 3U) {
+                    (void)gw_hmi_send_gw_env(gw_dht_temp_x10, gw_dht_hum_pct,
+                                             gw_dht_ok ? 0U : GW_HMI_ST_DHT_ERR);
+                }
                 (void)gw_hmi_send_ack("SYNC", 0U, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_SET_GW_ENV: {
+                cfg.gw_env_lim = ev.gw_env_lim;
+                gw_env_limits_clamp(&cfg.gw_env_lim);
+                s_gw_dht_period_s = cfg.gw_env_lim.period_s;
+                (void)gw_nvs_save_gw_env_limits(&cfg.gw_env_lim);
+                s_gw_env_alarm_mask = eval_gw_dht_alarm(gw_dht_ok, gw_dht_temp_x10, gw_dht_hum_pct,
+                                                        &cfg.gw_env_lim);
+                update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+                (void)gw_hmi_send_gw_lim(&cfg.gw_env_lim);
+                gw_net_publish_gw_env_config(&cfg.gw_env_lim, "hmi");
+                (void)gw_hmi_send_ack("GWSET", 0U, 0U);
+                ESP_LOGI(TAG, "Gateway DHT limits updated [hmi]: per=%us T=%u H=%u mask=0x%02X",
+                         (unsigned)cfg.gw_env_lim.period_s, (unsigned)cfg.gw_env_lim.temp_max,
+                         (unsigned)cfg.gw_env_lim.hum_max, (unsigned)cfg.gw_env_lim.en_mask);
+                break;
+            }
+
+            case APP_EV_MQTT_GW_ENV_CFG: {
+                cfg.gw_env_lim = ev.gw_env_lim;
+                gw_env_limits_clamp(&cfg.gw_env_lim);
+                s_gw_dht_period_s = cfg.gw_env_lim.period_s;
+                (void)gw_nvs_save_gw_env_limits(&cfg.gw_env_lim);
+                s_gw_env_alarm_mask = eval_gw_dht_alarm(gw_dht_ok, gw_dht_temp_x10, gw_dht_hum_pct,
+                                                        &cfg.gw_env_lim);
+                update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+                (void)gw_hmi_send_gw_lim(&cfg.gw_env_lim);
+                gw_net_publish_gw_env_config(&cfg.gw_env_lim, "gw");
+                ESP_LOGI(TAG, "Gateway DHT limits updated [web]: per=%us T=%u H=%u mask=0x%02X",
+                         (unsigned)cfg.gw_env_lim.period_s, (unsigned)cfg.gw_env_lim.temp_max,
+                         (unsigned)cfg.gw_env_lim.hum_max, (unsigned)cfg.gw_env_lim.en_mask);
+                break;
+            }
+
+            case APP_EV_GW_DHT: {
+                if (ev.dht_ok) {
+                    gw_dht_temp_x10 = ev.dht_temp_x10;
+                    gw_dht_hum_pct = ev.dht_hum_pct;
+                    gw_dht_ok = true;
+                    gw_dht_ever_ok = true;
+                    gw_dht_fails = 0U;
+                    ESP_LOGI(TAG, "GW DHT11 (IO%d): T=%.1fC H=%u%%",
+                             GATEWAY_DHT11_PIN, (double)ev.dht_temp_x10 / 10.0,
+                             (unsigned)ev.dht_hum_pct);
+                } else {
+                    if (gw_dht_fails < 255U) gw_dht_fails++;
+                    if (gw_dht_fails >= 3U) {
+                        gw_dht_ok = false;
+                        if (gw_dht_fails == 3U || (gw_dht_fails % 12U) == 0U) {
+                            ESP_LOGW(TAG, "GW DHT11 (IO%d) read fail x%u",
+                                     GATEWAY_DHT11_PIN, (unsigned)gw_dht_fails);
+                        }
+                    }
+                }
+                const uint8_t prev_gw_al = s_gw_env_alarm_mask;
+                s_gw_env_alarm_mask = eval_gw_dht_alarm(gw_dht_ok, gw_dht_temp_x10, gw_dht_hum_pct,
+                                                        &cfg.gw_env_lim);
+                if (s_gw_env_alarm_mask != prev_gw_al) {
+                    update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+                }
+                if (gw_dht_ever_ok || gw_dht_fails >= 3U) {
+                    (void)gw_hmi_send_gw_env(gw_dht_temp_x10, gw_dht_hum_pct,
+                                             gw_dht_ok ? 0U : GW_HMI_ST_DHT_ERR);
+                    gw_net_publish_gw_env(gw_dht_temp_x10, gw_dht_hum_pct,
+                                          gw_dht_ok, s_gw_env_alarm_mask);
+                }
                 break;
             }
 
@@ -697,6 +849,21 @@ static void gateway_process_task(void *argument)
                 break;
             }
 
+            case APP_EV_HMI_ALARM_CLEAR: {
+                ESP_LOGI(TAG, "Alarm log clear [hmi] -> forwarding to Web MQTT (src=%u)",
+                         (unsigned)ev.node_id);
+                gw_net_publish_alarm_clear(ev.node_id, "hmi");
+                (void)gw_hmi_send_ack("ALMCLEAR", ev.node_id, 0U);
+                break;
+            }
+
+            case APP_EV_MQTT_ALARM_CLEAR: {
+                ESP_LOGI(TAG, "Alarm log clear [web] -> forwarding to HMI UART2 (src=%u)",
+                         (unsigned)ev.node_id);
+                (void)gw_hmi_send_alarm_clear(ev.node_id);
+                break;
+            }
+
             case APP_EV_MQTT_CONFIG: {
                 if (!gw_node_id_valid(ev.node_id) || ev.patch.field_mask == 0U) break;
                 const uint8_t idx = (uint8_t)(ev.node_id - 1U);
@@ -762,6 +929,7 @@ static void gateway_process_task(void *argument)
                                                     "gw", nodes[i].config_synced);
                     }
                     gw_net_publish_gw_state("gw");
+                    gw_net_publish_gw_env_config(&cfg.gw_env_lim, "gw");
                 } else if (ns.mqtt_ok) {
                     gw_net_publish_gw_state("gw");
                 }
@@ -841,17 +1009,140 @@ static void gateway_process_task(void *argument)
     }
 }
 
+/* =========================================================================
+ * Gateway DHT11 Sensor Task (Core 1, Priority 2 - tach rieng khoi LoRa Core 0)
+ * ========================================================================= */
+static void gw_dht11_task(void *argument)
+{
+    (void)argument;
+    (void)esp_task_wdt_add(NULL);
+
+    /* Cho 1.5s on dinh nguon cam bien DHT11 (chia slice 250ms de reset WDT) */
+    for (int i = 0; i < 6; ++i) {
+        (void)esp_task_wdt_reset();
+        vTaskDelay(pdMS_TO_TICKS(250U));
+    }
+
+    for (;;) {
+        (void)esp_task_wdt_reset();
+        int16_t t_x10 = 0;
+        uint16_t h_pct = 0U;
+        const bool ok = gw_dht11_read(&t_x10, &h_pct);
+
+        app_event_t ev = {
+            .type = APP_EV_GW_DHT,
+            .dht_temp_x10 = t_x10,
+            .dht_hum_pct = h_pct,
+            .dht_ok = ok,
+        };
+        post_app_event(&ev);
+
+        /* Ngu theo chu ky s_gw_dht_period_s (chia tung slice 250ms de phan hoi nhanh khi doi chu ky) */
+        const uint32_t start_ms = now_ms();
+        for (;;) {
+            (void)esp_task_wdt_reset();
+            uint16_t per_s = s_gw_dht_period_s;
+            if (per_s < 2U) per_s = 2U;
+            if (per_s > 60U) per_s = 60U;
+            if ((uint32_t)(now_ms() - start_ms) >= (uint32_t)per_s * 1000U) {
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(250U));
+        }
+    }
+}
+
+/* Gui khung RGB(0,0,0) bang RMT phan cung (chinh xac 300ns/900ns) de tat han WS2812 */
+static void rmt_send_ws2812_zero(gpio_num_t pin)
+{
+    rmt_channel_handle_t chan = NULL;
+    rmt_encoder_handle_t enc = NULL;
+    const rmt_tx_channel_config_t tx_cfg = {
+        .gpio_num = pin,
+        .clk_src = RMT_CLK_SRC_DEFAULT,
+        .resolution_hz = 10000000U, /* 10 MHz -> 1 tick = 100 ns */
+        .mem_block_symbols = 64,
+        .trans_queue_depth = 2,
+    };
+    if (rmt_new_tx_channel(&tx_cfg, &chan) != ESP_OK) {
+        return;
+    }
+    const rmt_bytes_encoder_config_t enc_cfg = {
+        .bit0 = { .level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9 }, /* 300ns H, 900ns L */
+        .bit1 = { .level0 = 1, .duration0 = 7, .level1 = 0, .duration1 = 6 }, /* 700ns H, 600ns L */
+        .flags = { .msb_first = 1 },
+    };
+    if (rmt_new_bytes_encoder(&enc_cfg, &enc) == ESP_OK && rmt_enable(chan) == ESP_OK) {
+        const uint8_t zeros[12] = {0}; /* Du tat toi da 4 LED noi tiep */
+        const rmt_transmit_config_t tcfg = {
+            .loop_count = 0,
+            .flags = { .eot_level = 0 },
+        };
+        for (int i = 0; i < 2; ++i) {
+            if (rmt_transmit(chan, enc, zeros, sizeof(zeros), &tcfg) == ESP_OK) {
+                (void)rmt_tx_wait_all_done(chan, 100);
+            }
+            esp_rom_delay_us(400);
+        }
+        (void)rmt_disable(chan);
+    }
+    if (enc != NULL) (void)rmt_del_encoder(enc);
+    (void)rmt_del_channel(chan);
+
+    const gpio_config_t io = {
+        .pin_bit_mask = (1ULL << pin),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    if (gpio_config(&io) == ESP_OK) {
+        gpio_set_level(pin, 0);
+    }
+}
+
+/* Tat han LED RGB WS2812 gan san tren bo ESP32-S3 (ho tro ca GPIO48 lan GPIO38) */
+static void turn_off_onboard_rgb_led(void)
+{
+    rmt_send_ws2812_zero(GPIO_NUM_48);
+    rmt_send_ws2812_zero(GPIO_NUM_38);
+}
+
 void app_main(void)
 {
     static gw_nvs_config_t s_boot_cfg;
 
+    turn_off_onboard_rgb_led();
+
+    const esp_reset_reason_t rst = esp_reset_reason();
+    if (rst == ESP_RST_TASK_WDT || rst == ESP_RST_INT_WDT || rst == ESP_RST_WDT) {
+        ESP_LOGW(TAG, "Recovered from Watchdog reset (reason=%d)", (int)rst);
+    }
+
+    const esp_task_wdt_config_t twdt_cfg = {
+        .timeout_ms = 30000U,
+        .idle_core_mask = (1U << 0) | (1U << 1),
+        .trigger_panic = true,
+    };
+    esp_err_t wdt_err = esp_task_wdt_reconfigure(&twdt_cfg);
+    if (wdt_err == ESP_ERR_INVALID_STATE) {
+        wdt_err = esp_task_wdt_init(&twdt_cfg);
+    }
+    if (wdt_err == ESP_OK) {
+        ESP_LOGI(TAG, "Task Watchdog enabled (timeout=30s, panic=on, cores=0+1)");
+    } else {
+        ESP_LOGW(TAG, "Task Watchdog config failed: %s", esp_err_to_name(wdt_err));
+    }
+
     ESP_ERROR_CHECK(gw_nvs_init());
     ESP_ERROR_CHECK(gw_nvs_load(&s_boot_cfg));
+    s_gw_dht_period_s = s_boot_cfg.gw_env_lim.period_s;
 
     const esp_err_t alarm_error = gateway_alarm_init();
     if (alarm_error != ESP_OK) {
         ESP_LOGE(TAG, "LED/buzzer startup failed: %s", esp_err_to_name(alarm_error));
     }
+    (void)gw_dht11_init();
 
     s_app_events = xQueueCreate(APP_QUEUE_LENGTH, sizeof(app_event_t));
     s_radio_controls = xQueueCreate(CONTROL_QUEUE_LENGTH, sizeof(radio_control_t));
@@ -863,9 +1154,11 @@ void app_main(void)
     const gw_hmi_callbacks_t hmi_cb = {
         .on_sync = cb_hmi_sync,
         .on_set_limits = cb_hmi_set_limits,
+        .on_set_gw_env = cb_hmi_set_gw_env,
         .on_set_net = cb_hmi_set_net,
         .on_set_wifi = cb_hmi_set_wifi,
         .on_wifi_scan = cb_hmi_wifi_scan,
+        .on_alarm_clear = cb_hmi_alarm_clear,
     };
     const esp_err_t hmi_err = gw_hmi_uart_start(&hmi_cb);
     if (hmi_err != ESP_OK) {
@@ -875,6 +1168,8 @@ void app_main(void)
     const gw_net_callbacks_t net_cb = {
         .on_mqtt_config = cb_mqtt_config,
         .on_mqtt_gw_cmd = cb_mqtt_gw_cmd,
+        .on_mqtt_gw_env_cfg = cb_mqtt_gw_env_cfg,
+        .on_mqtt_alarm_clear = cb_mqtt_alarm_clear,
         .on_net_changed = cb_net_changed,
         .on_wifi_scan_done = cb_wifi_scan_done,
     };
@@ -886,7 +1181,9 @@ void app_main(void)
     if (xTaskCreatePinnedToCore(gateway_radio_task, "gateway_radio", 4096U,
                                 NULL, 5U, &s_radio_task, 0) != pdPASS ||
         xTaskCreatePinnedToCore(gateway_process_task, "gateway_process", 5120U,
-                                &s_boot_cfg, 4U, NULL, 0) != pdPASS) {
+                                &s_boot_cfg, 4U, NULL, 0) != pdPASS ||
+        xTaskCreatePinnedToCore(gw_dht11_task, "gw_dht11", 3072U,
+                                NULL, 2U, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "Gateway task creation failed");
         return;
     }

@@ -162,6 +162,19 @@ esp_err_t hmi_proto_send_set(uint8_t node_id, const hmi_node_limits_t *lim)
     return send_line_raw(buf);
 }
 
+esp_err_t hmi_proto_send_gwset(const hmi_gw_limits_t *lim)
+{
+    if (lim == NULL) return ESP_ERR_INVALID_ARG;
+    hmi_gw_limits_t c = *lim;
+    hmi_gw_limits_clamp(&c);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "GWSET,%u,%u,%u,0x%02X",
+             (unsigned)c.period_s, (unsigned)c.temp_max,
+             (unsigned)c.hum_max, (unsigned)c.en_mask);
+    ESP_LOGI(TAG, "HMI TX: %s", buf);
+    return send_line_raw(buf);
+}
+
 esp_err_t hmi_proto_send_netset(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
                                 hmi_net_action_t action)
 {
@@ -192,6 +205,14 @@ esp_err_t hmi_proto_send_wifiset(const char *ssid, const char *pass)
 esp_err_t hmi_proto_send_wifiscan(void)
 {
     return send_line_raw("WIFISCAN");
+}
+
+esp_err_t hmi_proto_send_alarm_clear(uint8_t src)
+{
+    char buf[24];
+    snprintf(buf, sizeof(buf), "ALMCLEAR,%u", (unsigned)src);
+    ESP_LOGI(TAG, "HMI TX: %s", buf);
+    return send_line_raw(buf);
 }
 
 bool hmi_proto_process_line(const char *line, uint32_t t_ms)
@@ -325,6 +346,40 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         return true;
     }
 
+    /* GWENV,<temp_x10>,<hum_pct>,<status> - DHT11 tu Gateway (GPIO48) */
+    if (strcmp(f[0], "GWENV") == 0 && n >= 4) {
+        const int16_t t_x10 = (int16_t)strtol(f[1], NULL, 10);
+        const uint16_t h_pct = (uint16_t)strtoul(f[2], NULL, 10);
+        const uint8_t st = (uint8_t)strtoul(f[3], NULL, 0);
+        ESP_LOGI(TAG, "GW ENV: T=%.1f H=%u%% st=0x%02X", (double)t_x10 / 10.0, (unsigned)h_pct, (unsigned)st);
+        hmi_model_apply_gw_env(t_x10, h_pct, st, t_ms);
+        return true;
+    }
+
+    /* GWLIM,<period_s>,<temp_max>,<hum_max>,<en_mask> */
+    if (strcmp(f[0], "GWLIM") == 0 && n >= 5) {
+        hmi_gw_limits_t lim;
+        hmi_gw_limits_defaults(&lim);
+        lim.period_s = (uint16_t)strtoul(f[1], NULL, 10);
+        lim.temp_max = (uint16_t)strtoul(f[2], NULL, 10);
+        lim.hum_max  = (uint16_t)strtoul(f[3], NULL, 10);
+        lim.en_mask  = (uint8_t)strtoul(f[4], NULL, 0);
+        hmi_gw_limits_clamp(&lim);
+        hmi_model_set_gw_limits(&lim);
+        ESP_LOGI(TAG, "GW LIM: per=%us T=%u H=%u mask=0x%02X",
+                 (unsigned)lim.period_s, (unsigned)lim.temp_max,
+                 (unsigned)lim.hum_max, (unsigned)lim.en_mask);
+        return true;
+    }
+
+    /* ALMCLEAR,<src> - Dong bo 2 chieu xoa lich su canh bao tu Web/Gateway */
+    if (strcmp(f[0], "ALMCLEAR") == 0 && n >= 2) {
+        const uint8_t src = (uint8_t)strtoul(f[1], NULL, 10);
+        ESP_LOGI(TAG, "GW ALMCLEAR: src=%u (synced from Web)", (unsigned)src);
+        hmi_model_clear_alarm_log_source(src);
+        return true;
+    }
+
     /* DBG,<message> - Log chan doan truc tiep tu Gateway ESP32-S3 */
     if (strcmp(f[0], "DBG") == 0 && n >= 2) {
         ESP_LOGI(TAG, "GW DBG: %s", f[1]);
@@ -382,6 +437,15 @@ static void hmi_uart_task(void *arg)
             (void)hmi_proto_send_sync();
             last_sync_ms = t;
             boot_sync_tries++;
+        } else {
+            /* Neu da noi Gateway nhung chua co gio RTC -> tu dong xin lai SYNC moi 3s */
+            struct tm tm_chk;
+            if (hmi_model_is_gw_connected() && !hmi_model_get_local_time(&tm_chk) &&
+                (uint32_t)(t - last_sync_ms) >= 3000U) {
+                ESP_LOGI(TAG, "RTC not synced yet -> requesting SYNC");
+                (void)hmi_proto_send_sync();
+                last_sync_ms = t;
+            }
         }
 
         /* Watchdog & DEMO tick moi 250ms */

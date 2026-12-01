@@ -11,8 +11,9 @@ extern "C" {
 
 #define HMI_NODE_COUNT          4U
 #define HMI_WIFI_SCAN_MAX       5U
-#define HMI_ALARM_LOG_MAX       20U
-#define HMI_NODE_OFFLINE_MS     20000U
+#define HMI_ALARM_LOG_MAX       50U
+#define HMI_ENERGY_DAYS         7U
+#define HMI_NODE_OFFLINE_MS     12000U
 #define HMI_GW_TIMEOUT_MS       10000U
 
 /* Muc do su kien lich su canh bao */
@@ -228,9 +229,23 @@ void hmi_model_begin_wifi_scan(bool demo_mode);
 void hmi_model_apply_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid, uint32_t now_ms);
 void hmi_model_get_wifi_scan(hmi_wifi_scan_t *out);
 
+typedef struct {
+    uint32_t yyyymmdd;                  /* VD: 20261201, 0 neu chua co RTC */
+    uint32_t wh[HMI_NODE_COUNT];        /* San luong ngay (Wh) cho Node 01..04 */
+} hmi_energy_day_t;
+
+typedef struct {
+    hmi_energy_day_t days[HMI_ENERGY_DAYS]; /* days[0] cu nhat -> days[6] hom nay */
+    uint32_t cum_wh[HMI_NODE_COUNT];        /* Tich luy PZEM hien tai (Wh) */
+} hmi_energy_7d_t;
+
 /* Lich su canh bao (toi da HMI_ALARM_LOG_MAX su kien, moi nhat dung dau) */
 uint8_t hmi_model_get_alarm_log(hmi_alarm_log_entry_t *out, uint8_t max_entries);
 void hmi_model_clear_alarm_log(void);
+void hmi_model_clear_alarm_log_source(uint8_t source_id);
+
+/* Thong ke san luong dien nang 7 ngay gan nhat (luu NVS chong mat dien) */
+void hmi_model_get_energy_7d(hmi_energy_7d_t *out);
 
 /* Cap nhat cuc bo ngay khi nguoi dung thao tac tren giao dien */
 void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);

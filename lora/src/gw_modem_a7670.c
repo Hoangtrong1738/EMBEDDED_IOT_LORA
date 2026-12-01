@@ -11,6 +11,7 @@
 #include "driver/uart.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -320,6 +321,9 @@ static bool send_at_wait(const char *cmd, const char *expect_substr,
     uint32_t matched_at = 0U;
     while ((uint32_t)(now_ms() - t0) < timeout_ms) {
         pump_uart(15U);
+        if (esp_task_wdt_status(NULL) == ESP_OK) {
+            (void)esp_task_wdt_reset();
+        }
         if (wait_prompt) {
             if (s_saw_prompt) return true;
             if (s_saw_error) return false;
@@ -363,6 +367,9 @@ static bool send_data_after_prompt(const char *cmd, const char *data, size_t dat
     const uint32_t t0 = now_ms();
     while ((uint32_t)(now_ms() - t0) < timeout_ms) {
         pump_uart(15U);
+        if (esp_task_wdt_status(NULL) == ESP_OK) {
+            (void)esp_task_wdt_reset();
+        }
         if (s_saw_ok) return true;
         if (s_saw_error) return false;
     }
@@ -632,6 +639,30 @@ bool gw_modem_mqtt_connect(const char *client_id, const char *host, int port,
     emit_dbg("4G MQTT CONNECTED+SUB OK");
     ESP_LOGI(TAG, "4G MQTT connected & subscribed to %s", sub_topic ? sub_topic : "(none)");
     return true;
+}
+
+bool gw_modem_mqtt_subscribe(const char *sub_topic)
+{
+    if (!s_inited || !s_st.mqtt_ok || sub_topic == NULL || sub_topic[0] == '\0') {
+        return false;
+    }
+    const size_t tlen = strlen(sub_topic);
+    char cmd[64];
+    char line[160];
+    snprintf(cmd, sizeof(cmd), "AT+CMQTTSUBTOPIC=0,%u,1", (unsigned)tlen);
+    if (send_data_after_prompt(cmd, sub_topic, tlen, 3000U) &&
+        send_at_wait("AT+CMQTTSUB=0", "+CMQTTSUB:", line, sizeof(line), 6000U, false, false) &&
+        strstr(line, "0,0") != NULL) {
+        ESP_LOGI(TAG, "4G MQTT subscribed extra topic: %s", sub_topic);
+        return true;
+    }
+    snprintf(cmd, sizeof(cmd), "AT+CMQTTSUB=0,%u,1", (unsigned)tlen);
+    if (send_data_after_prompt(cmd, sub_topic, tlen, 4000U)) {
+        ESP_LOGI(TAG, "4G MQTT subscribed extra topic (1-step): %s", sub_topic);
+        return true;
+    }
+    ESP_LOGW(TAG, "4G MQTT extra subscribe failed: %s", sub_topic);
+    return false;
 }
 
 bool gw_modem_mqtt_publish(const char *topic, const char *payload, bool retain)

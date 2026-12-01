@@ -38,17 +38,22 @@ typedef struct {
 typedef struct {
     void (*on_sync)(void);
     void (*on_set_limits)(uint8_t node_id, const gw_limits_t *limits);
+    void (*on_set_gw_env)(const gw_env_limits_t *limits);
     void (*on_set_net)(gw_net_mode_t mode, bool mqtt_en, bool gw_bz, gw_hmi_net_action_t action);
     void (*on_set_wifi)(const char *ssid, const char *pass);
     void (*on_wifi_scan)(void);
+    void (*on_alarm_clear)(uint8_t src);
 } gw_hmi_callbacks_t;
 
 esp_err_t gw_hmi_uart_start(const gw_hmi_callbacks_t *callbacks);
 esp_err_t gw_hmi_send_tlm(const gw_telemetry_t *tlm, int rssi, float snr);
 esp_err_t gw_hmi_send_lim(uint8_t node_id, const gw_limits_t *lim);
+esp_err_t gw_hmi_send_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status);
+esp_err_t gw_hmi_send_gw_lim(const gw_env_limits_t *lim);
 esp_err_t gw_hmi_send_net(const gw_net_status_t *net);
 esp_err_t gw_hmi_send_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid);
 esp_err_t gw_hmi_send_time(int64_t epoch_sec);
 esp_err_t gw_hmi_send_off(uint8_t node_id);
+esp_err_t gw_hmi_send_alarm_clear(uint8_t src);
 esp_err_t gw_hmi_send_dbg(const char *msg);
 esp_err_t gw_hmi_send_ack(const char *cmd, uint8_t id, uint8_t err);

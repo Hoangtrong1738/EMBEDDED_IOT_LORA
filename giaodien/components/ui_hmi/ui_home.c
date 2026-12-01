@@ -19,7 +19,7 @@ extern const lv_font_t ui_font_vn_20;
 
 static const char *TAG = "ui_hmi";
 
-/* 7 man hinh chinh */
+/* 8 man hinh chinh */
 static lv_obj_t *s_home;
 static lv_obj_t *s_detail;
 static lv_obj_t *s_node_set;
@@ -27,6 +27,7 @@ static lv_obj_t *s_net_set;
 static lv_obj_t *s_gw_info;
 static lv_obj_t *s_gw_set;
 static lv_obj_t *s_alarm_log;
+static lv_obj_t *s_energy;
 
 /* ---- Trang chu (2x2 Node grid x 4 thong so V / A / W / C) ---- */
 static lv_obj_t *s_home_top;
@@ -50,6 +51,7 @@ static lv_obj_t *s_home_tile_vals[HMI_NODE_COUNT][4];
 static lv_obj_t *s_home_bot;
 static lv_obj_t *s_home_sum_pill;
 static lv_obj_t *s_home_sum_lbl;
+static lv_obj_t *s_home_kwh_btn;
 static lv_obj_t *s_home_gw_btn;
 static lv_obj_t *s_home_cfg_btn;
 
@@ -89,17 +91,58 @@ static lv_obj_t *s_gw_set_bz_lbl;
 static lv_obj_t *s_gw_set_note_box;
 static lv_obj_t *s_gw_set_note_lbl;
 
-/* ---- Lich su canh bao (Alarm Log - 20 su kien gan nhat) ---- */
+/* ---- Lich su canh bao SCADA ke bang (50 muc - phan trang ao 5 dong/trang + vuot) ---- */
+#define UI_LOG_PAGE_ROWS 5U
 static lv_obj_t *s_log_top;
 static lv_obj_t *s_log_back_btn;
 static lv_obj_t *s_log_title;
+static lv_obj_t *s_log_gw_temp;
 static lv_obj_t *s_log_clear_btn;
+static lv_obj_t *s_log_tbl_box;
+static lv_obj_t *s_log_hdr;
+static lv_obj_t *s_log_hdr_lbls[2];
+static lv_obj_t *s_log_hdr_div;
 static lv_obj_t *s_log_list;
 static lv_obj_t *s_log_empty_lbl;
-static lv_obj_t *s_log_rows[HMI_ALARM_LOG_MAX];
-static lv_obj_t *s_log_bars[HMI_ALARM_LOG_MAX];
-static lv_obj_t *s_log_ts_lbls[HMI_ALARM_LOG_MAX];
-static lv_obj_t *s_log_msg_lbls[HMI_ALARM_LOG_MAX];
+static lv_obj_t *s_log_rows[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_bars[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_vdiv[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_src_lbls[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_msg_lbls[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_ts_lbls[UI_LOG_PAGE_ROWS];
+static lv_obj_t *s_log_pager;
+static lv_obj_t *s_log_prev_btn;
+static lv_obj_t *s_log_next_btn;
+static lv_obj_t *s_log_page_lbl;
+static lv_obj_t *s_log_stat_cards[3];
+static lv_obj_t *s_log_stat_caps[3];
+static lv_obj_t *s_log_qual_val;
+static lv_obj_t *s_log_q_segs[5];
+static lv_obj_t *s_log_cnt_box;
+static lv_obj_t *s_log_cnt_val;
+static lv_obj_t *s_log_state_val;
+static uint8_t s_log_page = 0U;
+static uint32_t s_log_last_seq = 0U;
+static hmi_alarm_log_entry_t s_log_view_buf[HMI_ALARM_LOG_MAX];
+
+/* ---- Bieu do san luong dien nang kWh 7 ngay (kieu M.CT09 + luu NVS) ---- */
+static lv_obj_t *s_eng_top;
+static lv_obj_t *s_eng_back_btn;
+static lv_obj_t *s_eng_title;
+static lv_obj_t *s_eng_src_btn;
+static lv_obj_t *s_eng_chart_box;
+static lv_obj_t *s_eng_sub_lbl;
+static lv_obj_t *s_eng_grid[3];
+static lv_obj_t *s_eng_ytick[3];
+static lv_obj_t *s_eng_bars[HMI_ENERGY_DAYS];
+static lv_obj_t *s_eng_bar_vals[HMI_ENERGY_DAYS];
+static lv_obj_t *s_eng_bar_days[HMI_ENERGY_DAYS];
+static lv_obj_t *s_eng_foot_lbl;
+static lv_obj_t *s_eng_stat_cards[3];
+static lv_obj_t *s_eng_stat_caps[3];
+static lv_obj_t *s_eng_stat_vals[3];
+static lv_obj_t *s_eng_stat_subs[3];
+static uint8_t s_eng_src = 0U; /* 0=Tong 4 Node, 1..4=Node 01..04 */
 
 /* ---- Chi tiet Node (6 the mau + thanh nguong) ---- */
 static lv_obj_t *s_detail_top;
@@ -218,6 +261,7 @@ static void net_set_build(void);
 static void gw_info_build(void);
 static void gw_set_build(void);
 static void alarm_log_build(void);
+static void energy_build(void);
 static void home_refresh(void);
 static void detail_refresh(void);
 static void node_set_refresh(void);
@@ -225,6 +269,7 @@ static void net_set_refresh(void);
 static void gw_info_refresh(void);
 static void gw_set_refresh(void);
 static void alarm_log_refresh(void);
+static void energy_refresh(void);
 static void node_commit_limits(void);
 static void node_flush_pending_commit(void);
 
@@ -324,8 +369,8 @@ static void apply_theme(bool force)
     s_applied_dark = dark_flag;
     const ui_palette_t *p = ui_theme_palette(model.dark_theme);
 
-    lv_obj_t *screens[7] = {s_home, s_detail, s_node_set, s_net_set, s_gw_info, s_gw_set, s_alarm_log};
-    for (size_t i = 0; i < 7; ++i) {
+    lv_obj_t *screens[8] = {s_home, s_detail, s_node_set, s_net_set, s_gw_info, s_gw_set, s_alarm_log, s_energy};
+    for (size_t i = 0; i < 8; ++i) {
         lv_obj_set_style_bg_color(screens[i], p->bg, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(screens[i], LV_OPA_COVER, LV_PART_MAIN);
         set_txt_c(screens[i], p->text);
@@ -342,6 +387,7 @@ static void apply_theme(bool force)
     style_box(s_home_bot, p->topbar, p->border, 0, 0);
     lv_obj_set_style_border_side(s_home_bot, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_home_bot, 2, LV_PART_MAIN);
+    style_outline_btn(s_home_kwh_btn, p->btn_bg, p->val_kwh, p->val_kwh);
     style_outline_btn(s_home_gw_btn, p->btn_bg, p->btn_border, p->text);
     style_solid_btn(s_home_cfg_btn, p->primary, p->primary_txt);
 
@@ -433,18 +479,63 @@ static void apply_theme(bool force)
     style_box(s_gw_set_note_box, p->card, p->border, 2, 6);
     set_txt_c(s_gw_set_note_lbl, p->sub);
 
-    /* Alarm Log chrome */
+    /* Alarm Log SCADA Grid chrome */
     style_box(s_log_top, p->topbar, p->border, 0, 0);
     lv_obj_set_style_border_side(s_log_top, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_log_top, 2, LV_PART_MAIN);
     style_outline_btn(s_log_back_btn, p->btn_bg, p->btn_border, p->text);
     set_txt_c(s_log_title, p->text);
+    set_txt_c(s_log_gw_temp, p->val_t);
     style_outline_btn(s_log_clear_btn, p->red_bg, p->red, p->red);
-    style_box(s_log_list, p->bg, p->bg, 0, 0);
+
+    style_box(s_log_tbl_box, p->card, p->border, 1, 3);
+    style_box(s_log_hdr, p->topbar, p->border, 0, 0);
+    lv_obj_set_style_border_side(s_log_hdr, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_log_hdr, 1, LV_PART_MAIN);
+    for (uint32_t i = 0; i < 2; ++i) set_txt_c(s_log_hdr_lbls[i], p->sub);
+    style_box(s_log_hdr_div, p->border, p->border, 0, 0);
+
+    style_box(s_log_list, p->card, p->card, 0, 0);
     set_txt_c(s_log_empty_lbl, p->muted);
-    for (uint32_t i = 0; i < HMI_ALARM_LOG_MAX; ++i) {
-        style_box(s_log_rows[i], p->card, p->border, 1, 5);
-        set_txt_c(s_log_ts_lbls[i], p->muted);
+    for (uint32_t i = 0; i < UI_LOG_PAGE_ROWS; ++i) {
+        style_box(s_log_rows[i], p->card, p->border, 0, 0);
+        lv_obj_set_style_border_side(s_log_rows[i], LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+        lv_obj_set_style_border_width(s_log_rows[i], 1, LV_PART_MAIN);
+        style_box(s_log_vdiv[i], p->border, p->border, 0, 0);
+        set_txt_c(s_log_ts_lbls[i], p->sub);
+    }
+    style_box(s_log_pager, p->topbar, p->border, 0, 0);
+    lv_obj_set_style_border_side(s_log_pager, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_log_pager, 1, LV_PART_MAIN);
+    style_outline_btn(s_log_prev_btn, p->btn_bg, p->btn_border, p->text);
+    style_outline_btn(s_log_next_btn, p->btn_bg, p->btn_border, p->text);
+    set_txt_c(s_log_page_lbl, p->text);
+    for (uint32_t i = 0; i < 3; ++i) {
+        style_box(s_log_stat_cards[i], p->card, p->border, 1, 4);
+        set_txt_c(s_log_stat_caps[i], p->sub);
+    }
+
+    /* Energy 7-day Chart chrome */
+    style_box(s_eng_top, p->topbar, p->border, 0, 0);
+    lv_obj_set_style_border_side(s_eng_top, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_eng_top, 2, LV_PART_MAIN);
+    style_outline_btn(s_eng_back_btn, p->btn_bg, p->btn_border, p->text);
+    set_txt_c(s_eng_title, p->text);
+    style_outline_btn(s_eng_src_btn, p->btn_bg, p->val_kwh, p->val_kwh);
+    style_box(s_eng_chart_box, p->card, p->border, 1, 4);
+    set_txt_c(s_eng_sub_lbl, p->sub);
+    set_txt_c(s_eng_foot_lbl, p->muted);
+    for (uint32_t i = 0; i < 3; ++i) {
+        style_box(s_eng_grid[i], p->border, p->border, 0, 0);
+        set_txt_c(s_eng_ytick[i], p->muted);
+        style_box(s_eng_stat_cards[i], p->card, p->border, 1, 4);
+        set_txt_c(s_eng_stat_caps[i], p->sub);
+        set_txt_c(s_eng_stat_vals[i], p->text);
+        set_txt_c(s_eng_stat_subs[i], p->muted);
+    }
+    for (uint32_t i = 0; i < HMI_ENERGY_DAYS; ++i) {
+        set_txt_c(s_eng_bar_vals[i], p->sub);
+        set_txt_c(s_eng_bar_days[i], (i == HMI_ENERGY_DAYS - 1U) ? p->val_kwh : p->muted);
     }
 
     /* Wi-Fi overlay panel */
@@ -581,8 +672,60 @@ static void alarm_log_back_cb(lv_event_t *event)
 static void alarm_log_clear_cb(lv_event_t *event)
 {
     (void)event;
+    s_log_page = 0U;
     hmi_model_clear_alarm_log();
+    (void)hmi_proto_send_alarm_clear(0U);
     alarm_log_refresh();
+}
+
+static void alarm_log_prev_cb(lv_event_t *event)
+{
+    (void)event;
+    if (s_log_page > 0U) {
+        s_log_page--;
+        alarm_log_refresh();
+    }
+}
+
+static void alarm_log_next_cb(lv_event_t *event)
+{
+    (void)event;
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    const uint8_t pages = (model.alarm_log_count == 0U)
+                              ? 1U
+                              : (uint8_t)((model.alarm_log_count + UI_LOG_PAGE_ROWS - 1U) / UI_LOG_PAGE_ROWS);
+    if ((uint8_t)(s_log_page + 1U) < pages) {
+        s_log_page++;
+        alarm_log_refresh();
+    }
+}
+
+static void alarm_log_gesture_cb(lv_event_t *event)
+{
+    (void)event;
+    lv_indev_t *indev = lv_indev_active();
+    if (indev == NULL) return;
+    const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+    if (dir == LV_DIR_TOP || dir == LV_DIR_LEFT) {
+        alarm_log_next_cb(NULL);
+    } else if (dir == LV_DIR_BOTTOM || dir == LV_DIR_RIGHT) {
+        alarm_log_prev_cb(NULL);
+    }
+}
+
+static void open_energy_cb(lv_event_t *event)
+{
+    (void)event;
+    energy_refresh();
+    lv_screen_load(s_energy);
+}
+
+static void energy_src_cycle_cb(lv_event_t *event)
+{
+    (void)event;
+    s_eng_src = (uint8_t)((s_eng_src + 1U) % (HMI_NODE_COUNT + 1U));
+    energy_refresh();
 }
 
 static void open_node_set_cb(lv_event_t *event)
@@ -1271,6 +1414,14 @@ static void gw_commit_limits(void)
 {
     hmi_gw_limits_clamp(&s_edit_gw_lim);
     hmi_model_set_gw_limits(&s_edit_gw_lim);
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    if (!model.demo_mode) {
+        esp_err_t err = hmi_proto_send_gwset(&s_edit_gw_lim);
+        if (err != ESP_OK) {
+            report_send_error("GWSET", err);
+        }
+    }
     s_gw_saved_flash = true;
     s_gw_save_ts_ms = lv_tick_get();
     gw_set_refresh();
@@ -1937,7 +2088,7 @@ static void gw_info_refresh(void)
         (g->alarm_mask != 0U)         ? "TỦ GATEWAY VƯỢT NGƯỠNG - CẢNH BÁO!" :
         (g->warn_mask != 0U)          ? "TỦ GATEWAY GẦN NGƯỠNG - THEO DÕI" :
         ((g->status & HMI_ST_DHT_ERR) != 0U) ? "LỖI CẢM BIẾN DHT GATEWAY" :
-        g->has_dht                    ? "GATEWAY ONLINE \xE2\x80\xA2 DHT AN TOÀN" :
+        g->has_dht                    ? "GATEWAY ONLINE" :
                                         "GATEWAY ONLINE \xE2\x80\xA2 SẴN SÀNG CẢM BIẾN DHT";
     const lv_color_t b_bg =
         gw_lost                       ? p->red_bg :
@@ -2019,43 +2170,246 @@ static void alarm_log_refresh(void)
     hmi_model_get_snapshot(&model);
     const ui_palette_t *p = ui_theme_palette(model.dark_theme);
 
-    hmi_alarm_log_entry_t entries[HMI_ALARM_LOG_MAX];
-    const uint8_t cnt = hmi_model_get_alarm_log(entries, HMI_ALARM_LOG_MAX);
+    if (model.alarm_log_seq != s_log_last_seq) {
+        s_log_last_seq = model.alarm_log_seq;
+        s_log_page = 0U; /* Co su kien moi hoac vua xoa -> tu ve Trang 1 */
+    }
+
+    const uint8_t cnt = hmi_model_get_alarm_log(s_log_view_buf, HMI_ALARM_LOG_MAX);
+    const uint8_t total_pages = (cnt == 0U)
+                                    ? 1U
+                                    : (uint8_t)((cnt + UI_LOG_PAGE_ROWS - 1U) / UI_LOG_PAGE_ROWS);
+    if (s_log_page >= total_pages) {
+        s_log_page = (uint8_t)(total_pages - 1U);
+    }
 
     char title[32];
-    snprintf(title, sizeof(title), "LỊCH SỬ (%u/%u)", (unsigned)cnt, (unsigned)HMI_ALARM_LOG_MAX);
+    snprintf(title, sizeof(title), "CẢNH BÁO (%u/%u)", (unsigned)cnt, (unsigned)HMI_ALARM_LOG_MAX);
     lv_label_set_text(s_log_title, title);
 
+    char gw_t_buf[24];
+    if (model.gw_env.has_dht && (model.gw_env.status & HMI_ST_DHT_ERR) == 0U) {
+        snprintf(gw_t_buf, sizeof(gw_t_buf), "GW %.1f\xC2\xB0""C", model.gw_env.temp_x10 / 10.0f);
+    } else {
+        snprintf(gw_t_buf, sizeof(gw_t_buf), "GW --\xC2\xB0""C");
+    }
+    lv_label_set_text(s_log_gw_temp, gw_t_buf);
+
+    /* Danh gia tong quan MUC DO / TRANG THAI he thong cho cot ben phai (kieu M.CT09) */
+    bool any_alarm = (model.gw_env.alarm_mask != 0U);
+    bool any_warn  = (model.gw_env.warn_mask != 0U);
+    bool any_err   = ((model.gw_env.status & HMI_ST_DHT_ERR) != 0U);
+    bool any_on    = false;
+    for (uint32_t i = 0; i < HMI_NODE_COUNT; ++i) {
+        const hmi_node_state_t st = model.nodes[i].state;
+        if (st == HMI_NODE_ALARM) any_alarm = true;
+        else if (st == HMI_NODE_WARNING) any_warn = true;
+        else if (st == HMI_NODE_SENSOR_ERR) any_err = true;
+        if (st == HMI_NODE_ONLINE || st == HMI_NODE_WARNING || st == HMI_NODE_ALARM) any_on = true;
+    }
+
+    const lv_color_t qual_c = (any_alarm || any_err) ? p->red : (any_warn ? p->amber : p->green);
+    const char *qual_txt = any_alarm ? "CẢNH BÁO" : (any_err ? "LỖI CB" : (any_warn ? "GẦN NG." : "GOOD"));
+    const uint8_t segs_on = any_alarm ? 5U : (any_err ? 2U : (any_warn ? 3U : 5U));
+    lv_label_set_text(s_log_qual_val, qual_txt);
+    set_txt_c(s_log_qual_val, qual_c);
+    for (uint32_t s = 0; s < 5; ++s) {
+        const lv_color_t sc = (s < segs_on) ? qual_c : p->track;
+        style_box(s_log_q_segs[s], sc, sc, 0, 1);
+    }
+
+    char cnt_buf[8];
+    snprintf(cnt_buf, sizeof(cnt_buf), "%02u", (unsigned)cnt);
+    lv_label_set_text(s_log_cnt_val, cnt_buf);
+    if (any_alarm) {
+        style_box(s_log_cnt_box, p->red, p->red, 0, 4);
+        set_txt_c(s_log_cnt_val, lv_color_white());
+    } else {
+        style_box(s_log_cnt_box, lv_color_hex(0xF1F5F9), p->border, 1, 4);
+        set_txt_c(s_log_cnt_val, lv_color_hex(0x0F172A));
+    }
+
+    const bool gw_lost = (model.net.state == HMI_NET_GW_LOST);
+    const char *st_txt = gw_lost ? "LOST GW" : (any_alarm ? "ALARM!" : (any_on ? "RUNNING" : "STANDBY"));
+    const lv_color_t st_c = (gw_lost || any_alarm) ? p->red : (any_on ? lv_color_hex(0x22D3EE) : p->amber);
+    lv_label_set_text(s_log_state_val, st_txt);
+    set_txt_c(s_log_state_val, st_c);
+
     lv_obj_set_hidden(s_log_empty_lbl, cnt > 0U);
-    for (uint32_t i = 0; i < HMI_ALARM_LOG_MAX; ++i) {
-        if (i < cnt) {
-            const hmi_alarm_log_entry_t *e = &entries[i];
+    const uint32_t page_start = (uint32_t)s_log_page * UI_LOG_PAGE_ROWS;
+    for (uint32_t i = 0; i < UI_LOG_PAGE_ROWS; ++i) {
+        const uint32_t idx = page_start + i;
+        if (idx < cnt) {
+            const hmi_alarm_log_entry_t *e = &s_log_view_buf[idx];
             lv_obj_set_hidden(s_log_rows[i], false);
 
-            char ts_buf[80];
+            char src_buf[8];
+            if (e->source_id == 0U) snprintf(src_buf, sizeof(src_buf), "GW");
+            else snprintf(src_buf, sizeof(src_buf), "N%02u", (unsigned)e->source_id);
+            lv_label_set_text(s_log_src_lbls[i], src_buf);
+
+            /* Bo tien to "N01: " hoac "GW: " vi da co cot Nguon rieng */
+            const char *msg_body = e->text;
+            const char *colon = strstr(e->text, ": ");
+            if (colon != NULL && (size_t)(colon - e->text) <= 5U) {
+                msg_body = colon + 2;
+            }
+            lv_label_set_text(s_log_msg_lbls[i], msg_body);
+
+            char dt_buf[80];
             if (e->epoch_s > 0LL) {
                 time_t t = (time_t)e->epoch_s;
                 struct tm tm_loc = {0};
                 localtime_r(&t, &tm_loc);
-                snprintf(ts_buf, sizeof(ts_buf), "%02d/%02d/%04d %02d:%02d:%02d",
+                snprintf(dt_buf, sizeof(dt_buf), "%02d/%02d/%04d  %02d:%02d:%02d",
                          tm_loc.tm_mday, tm_loc.tm_mon + 1, tm_loc.tm_year + 1900,
                          tm_loc.tm_hour, tm_loc.tm_min, tm_loc.tm_sec);
             } else {
-                snprintf(ts_buf, sizeof(ts_buf), "Chưa đồng bộ giờ");
+                snprintf(dt_buf, sizeof(dt_buf), "--/--/----  --:--:--");
             }
-            lv_label_set_text(s_log_ts_lbls[i], ts_buf);
-            lv_label_set_text(s_log_msg_lbls[i], e->text);
+            lv_label_set_text(s_log_ts_lbls[i], dt_buf);
 
             const lv_color_t sev_c =
                 (e->severity == HMI_LOG_SEV_ALARM)   ? p->red :
                 (e->severity == HMI_LOG_SEV_OFFLINE) ? p->purple :
                 (e->severity == HMI_LOG_SEV_WARN)    ? p->amber : p->green;
-            style_box(s_log_bars[i], sev_c, sev_c, 0, 1);
+            style_box(s_log_bars[i], sev_c, sev_c, 0, 0);
+            set_txt_c(s_log_src_lbls[i], sev_c);
             set_txt_c(s_log_msg_lbls[i], (e->severity == HMI_LOG_SEV_INFO) ? p->green : sev_c);
         } else {
             lv_obj_set_hidden(s_log_rows[i], true);
         }
     }
+
+    char pg_buf[24];
+    snprintf(pg_buf, sizeof(pg_buf), "Tr %u/%u", (unsigned)(s_log_page + 1U), (unsigned)total_pages);
+    lv_label_set_text(s_log_page_lbl, pg_buf);
+    const bool can_prev = (s_log_page > 0U);
+    const bool can_next = ((uint8_t)(s_log_page + 1U) < total_pages);
+    style_outline_btn(s_log_prev_btn, p->btn_bg, can_prev ? p->primary : p->border, can_prev ? p->text : p->muted);
+    style_outline_btn(s_log_next_btn, p->btn_bg, can_next ? p->primary : p->border, can_next ? p->text : p->muted);
+}
+
+static void energy_refresh(void)
+{
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    const ui_palette_t *p = ui_theme_palette(model.dark_theme);
+
+    hmi_energy_7d_t eng;
+    hmi_model_get_energy_7d(&eng);
+
+    const char *src_btn_txt[5] = {"TỔNG", "N01", "N02", "N03", "N04"};
+    const char *src_sub_txt[5] = {"Tổng 4 Node", "Node 01", "Node 02", "Node 03", "Node 04"};
+    const uint8_t src = (s_eng_src <= HMI_NODE_COUNT) ? s_eng_src : 0U;
+    lv_label_set_text(lv_obj_get_child(s_eng_src_btn, 0), src_btn_txt[src]);
+
+    char sub_buf[48];
+    snprintf(sub_buf, sizeof(sub_buf), "kWh/ngày - %s", src_sub_txt[src]);
+    lv_label_set_text(s_eng_sub_lbl, sub_buf);
+
+    uint32_t day_wh[HMI_ENERGY_DAYS] = {0};
+    uint32_t max_wh = 0U;
+    uint32_t sum_wh = 0U;
+    for (uint8_t d = 0U; d < HMI_ENERGY_DAYS; ++d) {
+        uint32_t w = 0U;
+        if (src == 0U) {
+            for (uint8_t n = 0U; n < HMI_NODE_COUNT; ++n) w += eng.days[d].wh[n];
+        } else {
+            w = eng.days[d].wh[src - 1U];
+        }
+        day_wh[d] = w;
+        sum_wh += w;
+        if (w > max_wh) max_wh = w;
+    }
+
+    uint32_t scale_wh = 1000U; /* Mac dinh truc Y = 1.0 kWh */
+    if (max_wh > 1000U) {
+        /* Lam tron len boi so 500 Wh (0.5 kWh) */
+        scale_wh = ((max_wh + 499U) / 500U) * 500U;
+    }
+
+    char y_buf[16];
+    snprintf(y_buf, sizeof(y_buf), "%.1f", scale_wh / 1000.0f);
+    lv_label_set_text(s_eng_ytick[0], y_buf);
+    snprintf(y_buf, sizeof(y_buf), "%.1f", scale_wh / 2000.0f);
+    lv_label_set_text(s_eng_ytick[1], y_buf);
+    lv_label_set_text(s_eng_ytick[2], "0.0");
+
+    /* Ve 7 cot dung trong vung y=38..170 (chieu cao toi da 132 px) */
+    const int32_t base_y = 170;
+    const int32_t max_h = 132;
+    for (uint8_t d = 0U; d < HMI_ENERGY_DAYS; ++d) {
+        int32_t bh = 3;
+        if (day_wh[d] > 0U) {
+            bh = (int32_t)(((uint64_t)day_wh[d] * (uint64_t)max_h) / (uint64_t)scale_wh);
+            if (bh < 4) bh = 4;
+            if (bh > max_h) bh = max_h;
+        }
+        const int32_t bx = 38 + (int32_t)d * 26;
+        const int32_t by = base_y - bh;
+        lv_obj_set_pos(s_eng_bars[d], bx, by);
+        lv_obj_set_size(s_eng_bars[d], 16, bh);
+        const lv_color_t bc = (d == HMI_ENERGY_DAYS - 1U) ? p->val_kwh : p->primary;
+        style_box(s_eng_bars[d], bc, bc, 0, 2);
+
+        char v_buf[16];
+        if (day_wh[d] == 0U && d < HMI_ENERGY_DAYS - 1U) {
+            v_buf[0] = '\0';
+        } else if (day_wh[d] < 10000U) {
+            snprintf(v_buf, sizeof(v_buf), "%.2f", day_wh[d] / 1000.0f);
+        } else {
+            snprintf(v_buf, sizeof(v_buf), "%.1f", day_wh[d] / 1000.0f);
+        }
+        lv_label_set_text(s_eng_bar_vals[d], v_buf);
+        lv_obj_set_pos(s_eng_bar_vals[d], bx - 6, by - 14);
+
+        char d_buf[12];
+        const uint32_t ymd = eng.days[d].yyyymmdd;
+        if (ymd > 20000000U) {
+            snprintf(d_buf, sizeof(d_buf), "%02lu", (unsigned long)(ymd % 100U));
+        } else {
+            snprintf(d_buf, sizeof(d_buf), "D%u", (unsigned)(d + 1U));
+        }
+        lv_label_set_text(s_eng_bar_days[d], d_buf);
+    }
+
+    char foot_buf[48];
+    const uint32_t y0 = eng.days[0].yyyymmdd;
+    const uint32_t y6 = eng.days[HMI_ENERGY_DAYS - 1U].yyyymmdd;
+    if (y0 > 20000000U && y6 > 20000000U) {
+        snprintf(foot_buf, sizeof(foot_buf), "%02lu/%02lu/%04lu -> %02lu/%02lu/%04lu",
+                 (unsigned long)(y0 % 100U), (unsigned long)((y0 / 100U) % 100U), (unsigned long)(y0 / 10000U),
+                 (unsigned long)(y6 % 100U), (unsigned long)((y6 / 100U) % 100U), (unsigned long)(y6 / 10000U));
+    } else {
+        snprintf(foot_buf, sizeof(foot_buf), "Tự lưu NVS - Chờ đồng bộ ngày RTC");
+    }
+    lv_label_set_text(s_eng_foot_lbl, foot_buf);
+
+    /* 3 o thong ke ben phai: HOM NAY / TONG 7 NGAY / TICH LUY PZEM */
+    uint32_t cum_wh = 0U;
+    if (src == 0U) {
+        for (uint8_t n = 0U; n < HMI_NODE_COUNT; ++n) cum_wh += eng.cum_wh[n];
+    } else {
+        cum_wh = eng.cum_wh[src - 1U];
+    }
+    const uint32_t today_wh = day_wh[HMI_ENERGY_DAYS - 1U];
+
+    char sv[24], ss[32];
+    snprintf(sv, sizeof(sv), "%.2f", today_wh / 1000.0f);
+    lv_label_set_text(s_eng_stat_vals[0], sv);
+    set_txt_c(s_eng_stat_vals[0], p->val_kwh);
+    lv_label_set_text(s_eng_stat_subs[0], "kWh hôm nay");
+
+    snprintf(sv, sizeof(sv), "%.2f", sum_wh / 1000.0f);
+    lv_label_set_text(s_eng_stat_vals[1], sv);
+    snprintf(ss, sizeof(ss), "TB %.2f/ng", (sum_wh / 1000.0f) / 7.0f);
+    lv_label_set_text(s_eng_stat_subs[1], ss);
+
+    snprintf(sv, sizeof(sv), "%.2f", cum_wh / 1000.0f);
+    lv_label_set_text(s_eng_stat_vals[2], sv);
+    snprintf(ss, sizeof(ss), "kWh - %s", src_btn_txt[src]);
+    lv_label_set_text(s_eng_stat_subs[2], ss);
 }
 
 static void ui_refresh_cb(lv_timer_t *timer)
@@ -2121,6 +2475,7 @@ static void ui_refresh_cb(lv_timer_t *timer)
     else if (active == s_gw_info) gw_info_refresh();
     else if (active == s_gw_set) gw_set_refresh();
     else if (active == s_alarm_log) alarm_log_refresh();
+    else if (active == s_energy) energy_refresh();
 }
 
 /* =========================================================================
@@ -2212,20 +2567,23 @@ static void build_home(void)
         }
     }
 
-    /* Bottom bar (212..240) */
+    /* Bottom bar (212..240): CANH BAO | kWh | GATEWAY | CAI DAT */
     s_home_bot = make_panel(s_home, 0, 212, 320, 28, 0);
-    s_home_sum_pill = make_panel(s_home_bot, 4, 4, 152, 21, 5);
+    s_home_sum_pill = make_panel(s_home_bot, 3, 4, 116, 21, 5);
     lv_obj_set_clickable(s_home_sum_pill, true);
     lv_obj_add_event_cb(s_home_sum_pill, open_alarm_log_cb, LV_EVENT_CLICKED, NULL);
     s_home_sum_lbl = lv_label_create(s_home_sum_pill);
-    lv_obj_set_style_text_font(s_home_sum_lbl, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_home_sum_lbl, &ui_font_vn_12, LV_PART_MAIN);
     lv_obj_set_clickable(s_home_sum_lbl, false);
     lv_obj_center(s_home_sum_lbl);
 
-    s_home_gw_btn = make_btn(s_home_bot, "GATEWAY", 160, 4, 76, 21, &ui_font_vn_14);
+    s_home_kwh_btn = make_btn(s_home_bot, "kWh", 122, 4, 48, 21, &ui_font_vn_14);
+    lv_obj_add_event_cb(s_home_kwh_btn, open_energy_cb, LV_EVENT_CLICKED, NULL);
+
+    s_home_gw_btn = make_btn(s_home_bot, "GATEWAY", 173, 4, 70, 21, &ui_font_vn_12);
     lv_obj_add_event_cb(s_home_gw_btn, open_gw_info_cb, LV_EVENT_CLICKED, NULL);
 
-    s_home_cfg_btn = make_btn(s_home_bot, "CÀI ĐẶT", 240, 4, 76, 21, &ui_font_vn_14);
+    s_home_cfg_btn = make_btn(s_home_bot, "CÀI ĐẶT", 246, 4, 71, 21, &ui_font_vn_12);
     lv_obj_add_event_cb(s_home_cfg_btn, open_net_set_cb, LV_EVENT_CLICKED, NULL);
 }
 
@@ -2235,26 +2593,28 @@ static void detail_build(void)
     style_screen(s_detail);
 
     s_detail_top = make_panel(s_detail, 0, 0, 320, 30, 0);
-    s_detail_nav_btns[0] = make_btn(s_detail_top, "< BACK", 2, 2, 62, 25, &lv_font_montserrat_14);
+    s_detail_nav_btns[0] = make_btn(s_detail_top, "< BACK", 2, 2, 58, 25, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_detail_nav_btns[0], open_home_cb, LV_EVENT_CLICKED, NULL);
-    s_detail_nav_btns[1] = make_btn(s_detail_top, "-", 66, 2, 22, 25, &lv_font_montserrat_16);
+    s_detail_nav_btns[1] = make_btn(s_detail_top, "-", 62, 2, 20, 25, &lv_font_montserrat_16);
     lv_obj_add_event_cb(s_detail_nav_btns[1], node_prev_cb, LV_EVENT_CLICKED, NULL);
-    s_detail_nav_btns[2] = make_btn(s_detail_top, "+", 90, 2, 22, 25, &lv_font_montserrat_16);
+    s_detail_nav_btns[2] = make_btn(s_detail_top, "+", 84, 2, 20, 25, &lv_font_montserrat_16);
     lv_obj_add_event_cb(s_detail_nav_btns[2], node_next_cb, LV_EVENT_CLICKED, NULL);
 
     s_detail_title = lv_label_create(s_detail_top);
-    lv_obj_set_pos(s_detail_title, 114, 6);
-    lv_obj_set_width(s_detail_title, 60);
+    lv_obj_set_pos(s_detail_title, 107, 6);
+    lv_obj_set_width(s_detail_title, 72);
+    lv_label_set_long_mode(s_detail_title, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_detail_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_detail_title, &lv_font_montserrat_14, LV_PART_MAIN);
 
-    s_detail_st_dot = make_panel(s_detail_top, 176, 10, 9, 9, 5);
+    s_detail_st_dot = make_panel(s_detail_top, 181, 11, 8, 8, 4);
 
-    s_detail_st_pill = make_panel(s_detail_top, 188, 4, 58, 21, 5);
+    s_detail_st_pill = make_panel(s_detail_top, 191, 4, 56, 21, 5);
     s_detail_st_lbl = lv_label_create(s_detail_st_pill);
     lv_obj_set_style_text_font(s_detail_st_lbl, &ui_font_vn_12, LV_PART_MAIN);
     lv_obj_center(s_detail_st_lbl);
 
-    s_detail_set_btn = make_btn(s_detail_top, "NGƯỠNG", 248, 2, 70, 25, &ui_font_vn_14);
+    s_detail_set_btn = make_btn(s_detail_top, "SETTING", 250, 2, 68, 25, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_detail_set_btn, open_node_set_cb, LV_EVENT_CLICKED, NULL);
 
     const char *captions[6] = {"ĐIỆN ÁP", "DÒNG ĐIỆN", "CÔNG SUẤT",
@@ -2316,6 +2676,7 @@ static void node_set_build(void)
     s_node_title = lv_label_create(s_node_top);
     lv_obj_set_pos(s_node_title, 117, 6);
     lv_obj_set_width(s_node_title, 99);
+    lv_label_set_long_mode(s_node_title, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_node_title, &ui_font_vn_14, LV_PART_MAIN);
 
     s_node_rst_btn = make_btn(s_node_top, "RST", 218, 2, 44, 25, &lv_font_montserrat_14);
@@ -2562,7 +2923,7 @@ static void gw_info_build(void)
     lv_obj_set_style_text_font(s_gw_st_lbl, &ui_font_vn_12, LV_PART_MAIN);
     lv_obj_center(s_gw_st_lbl);
 
-    s_gw_set_btn = make_btn(s_gw_top, "NGƯỠNG", 248, 2, 70, 25, &ui_font_vn_14);
+    s_gw_set_btn = make_btn(s_gw_top, "SETTING", 248, 2, 70, 25, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_gw_set_btn, open_gw_set_cb, LV_EVENT_CLICKED, NULL);
 
     const char *captions[6] = {"NHIỆT ĐỘ GW", "ĐỘ ẨM GW", "WI-FI",
@@ -2681,52 +3042,242 @@ static void alarm_log_build(void)
     s_alarm_log = lv_obj_create(NULL);
     style_screen(s_alarm_log);
 
-    s_log_top = make_panel(s_alarm_log, 0, 0, 320, 30, 0);
-    s_log_back_btn = make_btn(s_log_top, "< BACK", 2, 2, 64, 25, &lv_font_montserrat_14);
+    /* Topbar (0..28) */
+    s_log_top = make_panel(s_alarm_log, 0, 0, 320, 28, 0);
+    s_log_back_btn = make_btn(s_log_top, "< BACK", 2, 2, 58, 23, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_log_back_btn, alarm_log_back_cb, LV_EVENT_CLICKED, NULL);
 
     s_log_title = lv_label_create(s_log_top);
-    lv_label_set_text(s_log_title, "LỊCH SỬ (0/20)");
-    lv_obj_set_pos(s_log_title, 72, 6);
+    lv_label_set_text(s_log_title, "CẢNH BÁO (0/50)");
+    lv_obj_set_pos(s_log_title, 64, 5);
     lv_obj_set_style_text_font(s_log_title, &ui_font_vn_14, LV_PART_MAIN);
 
-    s_log_clear_btn = make_btn(s_log_top, "XÓA", 264, 2, 52, 25, &ui_font_vn_12);
+    s_log_gw_temp = lv_label_create(s_log_top);
+    lv_label_set_text(s_log_gw_temp, "GW --\xC2\xB0""C");
+    lv_obj_set_pos(s_log_gw_temp, 184, 7);
+    lv_obj_set_width(s_log_gw_temp, 74);
+    lv_obj_set_style_text_align(s_log_gw_temp, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_log_gw_temp, &ui_font_vn_12, LV_PART_MAIN);
+
+    s_log_clear_btn = make_btn(s_log_top, "XÓA", 264, 2, 52, 23, &ui_font_vn_12);
     lv_obj_add_event_cb(s_log_clear_btn, alarm_log_clear_cb, LV_EVENT_CLICKED, NULL);
 
-    s_log_list = lv_obj_create(s_alarm_log);
-    lv_obj_set_pos(s_log_list, 4, 34);
-    lv_obj_set_size(s_log_list, 312, 202);
+    /* Ben trai (x=2..226, y=30..238): Bang ke o luoi SCADA (5 dong/trang x 10 trang = 50 muc) */
+    s_log_tbl_box = make_panel(s_alarm_log, 2, 30, 224, 208, 3);
+    lv_obj_add_flag(s_log_tbl_box, LV_OBJ_FLAG_GESTURE_BUBBLE);
+
+    s_log_hdr = make_panel(s_log_tbl_box, 1, 1, 222, 20, 0);
+    const char *hdr_txt[2] = {"NG", "SỰ CỐ & THỜI GIAN"};
+    const int32_t hdr_x[2] = {0, 36};
+    const int32_t hdr_w[2] = {34, 185};
+    for (uint32_t i = 0; i < 2; ++i) {
+        s_log_hdr_lbls[i] = lv_label_create(s_log_hdr);
+        lv_label_set_text(s_log_hdr_lbls[i], hdr_txt[i]);
+        lv_obj_set_pos(s_log_hdr_lbls[i], hdr_x[i], 2);
+        lv_obj_set_width(s_log_hdr_lbls[i], hdr_w[i]);
+        lv_obj_set_style_text_align(s_log_hdr_lbls[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_log_hdr_lbls[i], &ui_font_vn_12, LV_PART_MAIN);
+    }
+    s_log_hdr_div = make_panel(s_log_hdr, 34, 0, 1, 20, 0);
+
+    /* Vung 5 dong co dinh (5 x 32 = 160 px): khong tao 50 widget, ho tro vuot lat trang */
+    s_log_list = lv_obj_create(s_log_tbl_box);
+    lv_obj_set_pos(s_log_list, 1, 21);
+    lv_obj_set_size(s_log_list, 222, 160);
     lv_obj_set_style_pad_all(s_log_list, 0, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_log_list, 0, LV_PART_MAIN);
     lv_obj_set_style_radius(s_log_list, 0, LV_PART_MAIN);
-    lv_obj_set_scroll_dir(s_log_list, LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(s_log_list, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_remove_flag(s_log_list, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_log_list, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
     s_log_empty_lbl = lv_label_create(s_log_list);
-    lv_label_set_text(s_log_empty_lbl, "Chưa có sự kiện cảnh báo nào\n(Tự ghi khi vượt ngưỡng / mất kết nối)");
-    lv_obj_set_width(s_log_empty_lbl, 296);
+    lv_label_set_text(s_log_empty_lbl, "Chưa có cảnh báo\n(Lưu tối đa 50 sự cố - Vuốt / Bấm trang)");
+    lv_obj_set_width(s_log_empty_lbl, 210);
     lv_obj_set_style_text_align(s_log_empty_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_font(s_log_empty_lbl, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_log_empty_lbl, &ui_font_vn_12, LV_PART_MAIN);
     lv_obj_align(s_log_empty_lbl, LV_ALIGN_CENTER, 0, 0);
 
-    for (uint32_t i = 0; i < HMI_ALARM_LOG_MAX; ++i) {
-        lv_obj_t *row = make_panel(s_log_list, 0, (int32_t)i * 35, 304, 32, 5);
+    for (uint32_t i = 0; i < UI_LOG_PAGE_ROWS; ++i) {
+        lv_obj_t *row = make_panel(s_log_list, 0, (int32_t)i * 32, 222, 32, 0);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_GESTURE_BUBBLE);
         lv_obj_set_hidden(row, true);
         s_log_rows[i] = row;
 
-        s_log_bars[i] = make_panel(row, 2, 3, 4, 26, 1);
+        s_log_bars[i] = make_panel(row, 0, 1, 3, 29, 0);
+        s_log_vdiv[i] = make_panel(row, 34, 0, 1, 32, 0);
 
-        s_log_ts_lbls[i] = lv_label_create(row);
-        lv_obj_set_pos(s_log_ts_lbls[i], 10, 1);
-        lv_obj_set_width(s_log_ts_lbls[i], 288);
-        lv_label_set_long_mode(s_log_ts_lbls[i], LV_LABEL_LONG_CLIP);
-        lv_obj_set_style_text_font(s_log_ts_lbls[i], &ui_font_vn_12, LV_PART_MAIN);
+        s_log_src_lbls[i] = lv_label_create(row);
+        lv_obj_set_pos(s_log_src_lbls[i], 3, 9);
+        lv_obj_set_width(s_log_src_lbls[i], 31);
+        lv_obj_set_style_text_align(s_log_src_lbls[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_log_src_lbls[i], &ui_font_vn_12, LV_PART_MAIN);
 
         s_log_msg_lbls[i] = lv_label_create(row);
-        lv_obj_set_pos(s_log_msg_lbls[i], 10, 15);
-        lv_obj_set_width(s_log_msg_lbls[i], 288);
+        lv_obj_set_pos(s_log_msg_lbls[i], 38, 1);
+        lv_obj_set_width(s_log_msg_lbls[i], 181);
         lv_label_set_long_mode(s_log_msg_lbls[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_font(s_log_msg_lbls[i], &ui_font_vn_12, LV_PART_MAIN);
+
+        s_log_ts_lbls[i] = lv_label_create(row);
+        lv_obj_set_pos(s_log_ts_lbls[i], 38, 16);
+        lv_obj_set_width(s_log_ts_lbls[i], 181);
+        lv_label_set_long_mode(s_log_ts_lbls[i], LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_font(s_log_ts_lbls[i], &ui_font_vn_12, LV_PART_MAIN);
+    }
+
+    /* Thanh phan trang day bang (y=181..207, h=26 px): [ < TRUOC ]  Tr 1/1  [ SAU > ] */
+    s_log_pager = make_panel(s_log_tbl_box, 1, 181, 222, 26, 0);
+    s_log_prev_btn = make_btn(s_log_pager, "< TRƯỚC", 4, 2, 68, 22, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_log_prev_btn, alarm_log_prev_cb, LV_EVENT_CLICKED, NULL);
+
+    s_log_page_lbl = lv_label_create(s_log_pager);
+    lv_label_set_text(s_log_page_lbl, "Tr 1/1");
+    lv_obj_set_pos(s_log_page_lbl, 74, 5);
+    lv_obj_set_width(s_log_page_lbl, 74);
+    lv_obj_set_style_text_align(s_log_page_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_log_page_lbl, &ui_font_vn_12, LV_PART_MAIN);
+
+    s_log_next_btn = make_btn(s_log_pager, "SAU >", 150, 2, 68, 22, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_log_next_btn, alarm_log_next_cb, LV_EVENT_CLICKED, NULL);
+
+    /* Ho tro vuot len/xuong hoac trai/phai tren man hinh canh bao de lat trang */
+    lv_obj_add_event_cb(s_alarm_log, alarm_log_gesture_cb, LV_EVENT_GESTURE, NULL);
+
+    /* Ben phai (x=228..318, y=30..238): Cot Status 3 o kieu M.CT09 */
+    const char *stat_caps[3] = {"MỨC ĐỘ", "SỐ SỰ CỐ", "TRẠNG THÁI"};
+    const int32_t stat_y[3] = {30, 101, 170};
+    const int32_t stat_h[3] = {68, 66, 68};
+    for (uint32_t i = 0; i < 3; ++i) {
+        s_log_stat_cards[i] = make_panel(s_alarm_log, 228, stat_y[i], 90, stat_h[i], 4);
+        s_log_stat_caps[i] = lv_label_create(s_log_stat_cards[i]);
+        lv_label_set_text(s_log_stat_caps[i], stat_caps[i]);
+        lv_obj_set_pos(s_log_stat_caps[i], 2, 4);
+        lv_obj_set_width(s_log_stat_caps[i], 86);
+        lv_obj_set_style_text_align(s_log_stat_caps[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_log_stat_caps[i], &ui_font_vn_12, LV_PART_MAIN);
+    }
+
+    /* O 1: MUC DO + 5 vach tin hieu */
+    s_log_qual_val = lv_label_create(s_log_stat_cards[0]);
+    lv_label_set_text(s_log_qual_val, "GOOD");
+    lv_obj_set_pos(s_log_qual_val, 2, 22);
+    lv_obj_set_width(s_log_qual_val, 86);
+    lv_obj_set_style_text_align(s_log_qual_val, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_log_qual_val, &ui_font_vn_14, LV_PART_MAIN);
+    for (uint32_t s = 0; s < 5; ++s) {
+        s_log_q_segs[s] = make_panel(s_log_stat_cards[0], 11 + (int32_t)s * 14, 48, 11, 6, 1);
+    }
+
+    /* O 2: SO SU CO (khung trang tuong phan cao giong Current setting) */
+    s_log_cnt_box = make_panel(s_log_stat_cards[1], 10, 25, 70, 30, 4);
+    s_log_cnt_val = lv_label_create(s_log_cnt_box);
+    lv_label_set_text(s_log_cnt_val, "00");
+    lv_obj_set_style_text_font(s_log_cnt_val, &lv_font_montserrat_20, LV_PART_MAIN);
+    lv_obj_center(s_log_cnt_val);
+
+    /* O 3: TRANG THAI (RUNNING / ALARM! / LOST GW) */
+    s_log_state_val = lv_label_create(s_log_stat_cards[2]);
+    lv_label_set_text(s_log_state_val, "RUNNING");
+    lv_obj_set_pos(s_log_state_val, 2, 30);
+    lv_obj_set_width(s_log_state_val, 86);
+    lv_obj_set_style_text_align(s_log_state_val, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_log_state_val, &lv_font_montserrat_16, LV_PART_MAIN);
+}
+
+static void energy_build(void)
+{
+    s_energy = lv_obj_create(NULL);
+    style_screen(s_energy);
+
+    /* Topbar (0..28) */
+    s_eng_top = make_panel(s_energy, 0, 0, 320, 28, 0);
+    s_eng_back_btn = make_btn(s_eng_top, "< BACK", 2, 2, 58, 23, &lv_font_montserrat_14);
+    lv_obj_add_event_cb(s_eng_back_btn, open_home_cb, LV_EVENT_CLICKED, NULL);
+
+    s_eng_title = lv_label_create(s_eng_top);
+    lv_label_set_text(s_eng_title, "SẢN LƯỢNG kWh (7 NGÀY)");
+    lv_obj_set_pos(s_eng_title, 62, 5);
+    lv_obj_set_width(s_eng_title, 192);
+    lv_obj_set_style_text_align(s_eng_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_eng_title, &ui_font_vn_14, LV_PART_MAIN);
+
+    s_eng_src_btn = make_btn(s_eng_top, "TỔNG", 256, 2, 60, 23, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_eng_src_btn, energy_src_cycle_cb, LV_EVENT_CLICKED, NULL);
+
+    /* Ben trai (x=2..226, y=30..238): Bieu do 7 cot kWh theo ngay */
+    s_eng_chart_box = make_panel(s_energy, 2, 30, 224, 208, 4);
+
+    s_eng_sub_lbl = lv_label_create(s_eng_chart_box);
+    lv_label_set_text(s_eng_sub_lbl, "kWh/ngày - Tổng 4 Node");
+    lv_obj_set_pos(s_eng_sub_lbl, 6, 4);
+    lv_obj_set_width(s_eng_sub_lbl, 212);
+    lv_obj_set_style_text_font(s_eng_sub_lbl, &ui_font_vn_12, LV_PART_MAIN);
+
+    /* 3 duong luoi ngang + nhan truc Y (max, mid, 0.0) */
+    const int32_t gy[3] = {38, 104, 170};
+    for (uint32_t i = 0; i < 3; ++i) {
+        s_eng_grid[i] = make_panel(s_eng_chart_box, 32, gy[i], 186, 1, 0);
+        s_eng_ytick[i] = lv_label_create(s_eng_chart_box);
+        lv_label_set_text(s_eng_ytick[i], (i == 2U) ? "0.0" : (i == 1U ? "0.5" : "1.0"));
+        lv_obj_set_pos(s_eng_ytick[i], 2, gy[i] - 7);
+        lv_obj_set_width(s_eng_ytick[i], 28);
+        lv_obj_set_style_text_align(s_eng_ytick[i], LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_ytick[i], &ui_font_vn_12, LV_PART_MAIN);
+    }
+
+    for (uint32_t d = 0; d < HMI_ENERGY_DAYS; ++d) {
+        const int32_t bx = 38 + (int32_t)d * 26;
+        s_eng_bars[d] = make_panel(s_eng_chart_box, bx, 167, 16, 3, 2);
+
+        s_eng_bar_vals[d] = lv_label_create(s_eng_chart_box);
+        lv_label_set_text(s_eng_bar_vals[d], "");
+        lv_obj_set_pos(s_eng_bar_vals[d], bx - 6, 152);
+        lv_obj_set_width(s_eng_bar_vals[d], 28);
+        lv_obj_set_style_text_align(s_eng_bar_vals[d], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_bar_vals[d], &ui_font_vn_12, LV_PART_MAIN);
+
+        s_eng_bar_days[d] = lv_label_create(s_eng_chart_box);
+        lv_label_set_text(s_eng_bar_days[d], "--");
+        lv_obj_set_pos(s_eng_bar_days[d], bx - 5, 173);
+        lv_obj_set_width(s_eng_bar_days[d], 26);
+        lv_obj_set_style_text_align(s_eng_bar_days[d], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_bar_days[d], &ui_font_vn_12, LV_PART_MAIN);
+    }
+
+    s_eng_foot_lbl = lv_label_create(s_eng_chart_box);
+    lv_label_set_text(s_eng_foot_lbl, "Tự lưu NVS - Chờ RTC");
+    lv_obj_set_pos(s_eng_foot_lbl, 6, 190);
+    lv_obj_set_width(s_eng_foot_lbl, 212);
+    lv_obj_set_style_text_align(s_eng_foot_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_eng_foot_lbl, &ui_font_vn_12, LV_PART_MAIN);
+
+    /* Ben phai (x=228..318, y=30..238): 3 o thong ke kieu M.CT09 */
+    const char *caps[3] = {"HÔM NAY", "TỔNG 7 NGÀY", "TÍCH LŨY"};
+    const int32_t sy[3] = {30, 101, 170};
+    const int32_t sh[3] = {68, 66, 68};
+    for (uint32_t i = 0; i < 3; ++i) {
+        s_eng_stat_cards[i] = make_panel(s_energy, 228, sy[i], 90, sh[i], 4);
+
+        s_eng_stat_caps[i] = lv_label_create(s_eng_stat_cards[i]);
+        lv_label_set_text(s_eng_stat_caps[i], caps[i]);
+        lv_obj_set_pos(s_eng_stat_caps[i], 2, 4);
+        lv_obj_set_width(s_eng_stat_caps[i], 86);
+        lv_obj_set_style_text_align(s_eng_stat_caps[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_stat_caps[i], &ui_font_vn_12, LV_PART_MAIN);
+
+        s_eng_stat_vals[i] = lv_label_create(s_eng_stat_cards[i]);
+        lv_label_set_text(s_eng_stat_vals[i], "0.00");
+        lv_obj_set_pos(s_eng_stat_vals[i], 2, 22);
+        lv_obj_set_width(s_eng_stat_vals[i], 86);
+        lv_obj_set_style_text_align(s_eng_stat_vals[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_stat_vals[i], &lv_font_montserrat_20, LV_PART_MAIN);
+
+        s_eng_stat_subs[i] = lv_label_create(s_eng_stat_cards[i]);
+        lv_label_set_text(s_eng_stat_subs[i], "kWh");
+        lv_obj_set_pos(s_eng_stat_subs[i], 2, 47);
+        lv_obj_set_width(s_eng_stat_subs[i], 86);
+        lv_obj_set_style_text_align(s_eng_stat_subs[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_eng_stat_subs[i], &ui_font_vn_12, LV_PART_MAIN);
     }
 }
 
@@ -2739,6 +3290,7 @@ static void build_ui(void)
     gw_info_build();
     gw_set_build();
     alarm_log_build();
+    energy_build();
     apply_theme(true);
     home_refresh();
     detail_refresh();
@@ -2747,6 +3299,7 @@ static void build_ui(void)
     gw_info_refresh();
     gw_set_refresh();
     alarm_log_refresh();
+    energy_refresh();
     lv_timer_create(ui_refresh_cb, 150, NULL);
 }
 
