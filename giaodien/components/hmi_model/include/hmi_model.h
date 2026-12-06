@@ -78,6 +78,22 @@ typedef enum {
     HMI_NET_ACTION_MUTE_BUZZER    = 3,
 } hmi_net_action_t;
 
+/* Che do dieu khien Relay (den duong / tai) cho tung Node */
+typedef enum {
+    HMI_RELAY_OFF  = 0,     /* Tat thu cong */
+    HMI_RELAY_ON   = 1,     /* Bat thu cong */
+    HMI_RELAY_AUTO = 2,     /* Tu dong theo lich RTC noi */
+} hmi_relay_mode_t;
+
+typedef struct {
+    hmi_relay_mode_t mode;
+    bool             actual_on;  /* Trang thai vat ly cua Relay PB12 */
+    bool             tripped;    /* 1 = Da tu ngat bao ve do qua tai */
+    bool             auto_cut;   /* 1 = Bat che do tu ngat bao ve */
+    uint16_t         on_min;     /* Phut bat (0..1439), vd 18:00 = 1080 */
+    uint16_t         off_min;    /* Phut tat (0..1439), vd 05:30 = 330 */
+} hmi_relay_t;
+
 typedef struct {
     uint16_t period_s;      /* 1..3600 s, mac dinh 10 s */
     uint16_t volt_max;      /* 200..300 V, mac dinh 250 V */
@@ -107,6 +123,7 @@ typedef struct {
     bool has_rf;
     uint32_t last_rx_ms;
     hmi_node_limits_t limits;
+    hmi_relay_t relay;
     bool config_synced;
     bool gw_reported_offline;
     hmi_node_state_t state;
@@ -198,6 +215,8 @@ esp_err_t hmi_model_init(void);
 /* Gia tri mac dinh va gioi han bien cho nguong */
 void hmi_limits_defaults(hmi_node_limits_t *lim);
 void hmi_limits_clamp(hmi_node_limits_t *lim);
+void hmi_relay_defaults(uint8_t node_id, hmi_relay_t *r);
+void hmi_relay_clamp(hmi_relay_t *r);
 void hmi_gw_limits_defaults(hmi_gw_limits_t *lim);
 void hmi_gw_limits_clamp(hmi_gw_limits_t *lim);
 
@@ -212,6 +231,9 @@ void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
                          bool has_rf, int16_t rssi, int16_t snr_x10, uint32_t now_ms);
 
 void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);
+void hmi_model_apply_relay(uint8_t node_id, hmi_relay_mode_t mode,
+                           bool actual_on, bool tripped, bool auto_cut,
+                           uint16_t on_min, uint16_t off_min, uint32_t now_ms);
 
 void hmi_model_apply_net(hmi_net_mode_t mode, hmi_net_active_t active,
                          bool wifi_ok, int16_t wifi_rssi,
@@ -249,6 +271,7 @@ void hmi_model_get_energy_7d(hmi_energy_7d_t *out);
 
 /* Cap nhat cuc bo ngay khi nguoi dung thao tac tren giao dien */
 void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t now_ms);
+void hmi_model_set_local_relay(uint8_t node_id, const hmi_relay_t *r, uint32_t now_ms);
 void hmi_model_set_gw_limits(const hmi_gw_limits_t *lim);
 void hmi_model_apply_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status, uint32_t now_ms);
 void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,

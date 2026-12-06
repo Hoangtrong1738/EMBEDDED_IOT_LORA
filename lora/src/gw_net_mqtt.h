@@ -17,6 +17,7 @@ typedef struct {
 
 typedef struct {
     void (*on_mqtt_config)(uint8_t node_id, const gw_limits_patch_t *patch);
+    void (*on_mqtt_relay)(uint8_t node_id, const gw_relay_patch_t *patch);
     void (*on_mqtt_gw_cmd)(bool has_mode, gw_net_mode_t mode,
                            bool has_mute, bool mute_all);
     void (*on_mqtt_gw_env_cfg)(const gw_env_limits_t *lim);
@@ -34,8 +35,10 @@ void gw_net_request_4g_reset(void);
 void gw_net_get_status(gw_net_status_t *out);
 bool gw_net_get_unix_time(int64_t *out_epoch);
 
-void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr);
+void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr,
+                              const gw_relay_cfg_t *rcfg, bool actual_on, bool tripped);
 void gw_net_publish_config_state(uint8_t node_id, const gw_limits_t *lim,
+                                 const gw_relay_cfg_t *rcfg, bool actual_on, bool tripped,
                                  const char *src, bool node_synced);
 void gw_net_publish_gw_state(const char *src);
 void gw_net_publish_gw_env(int16_t temp_x10, uint16_t hum_pct, bool dht_ok, uint8_t alarm_mask);

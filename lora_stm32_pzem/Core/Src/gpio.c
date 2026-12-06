@@ -87,6 +87,17 @@ void MX_GPIO_Init(void)
   HAL_GPIO_Init(NODE_BUZZER_PORT, &GPIO_InitStruct);
 #endif
 
+#if NODE_RELAY_ENABLED
+  /* Dat muc IDLE truoc khi bat Output PP de tranh nha/dong relay nham luc cap nguon */
+  HAL_GPIO_WritePin(NODE_RELAY_PORT, NODE_RELAY_PIN,
+                    NODE_RELAY_IDLE_STATE);
+  GPIO_InitStruct.Pin = NODE_RELAY_PIN;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
+  HAL_GPIO_Init(NODE_RELAY_PORT, &GPIO_InitStruct);
+#endif
+
   /*Configure radio CS */
   GPIO_InitStruct.Pin = GPIO_PIN_4;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;

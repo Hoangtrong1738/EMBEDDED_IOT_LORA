@@ -5,16 +5,16 @@
  * Giao tiep UART2 voi ESP32-S3 Gateway (GW TX2=IO15/RX2=IO16 <-> HMI RX2=IO16/TX2=IO17)
  */
 
-/* ---- Bus SPI3 (VSPI) rieng cho ILI9341 ---- */
-#define LCD_SPI_HOST            SPI3_HOST
-#define LCD_PIN_SCLK            18
-#define LCD_PIN_MOSI            23
+/* ---- Bus SPI2 (HSPI IOMUX 80MHz) rieng cho ILI9341 (toi uu di mach 1 lop song song) ---- */
+#define LCD_SPI_HOST            SPI2_HOST
+#define LCD_PIN_SCLK            14      /* HSPI IOMUX CLK - 80 MHz native */
+#define LCD_PIN_MOSI            13      /* HSPI IOMUX MOSI - 80 MHz native */
 
 /* ---- Man hinh TFT ILI9341 ---- */
-#define LCD_PIN_CS              5
+#define LCD_PIN_CS              23
 #define LCD_PIN_DC              21
 #define LCD_PIN_RST             22
-#define LCD_PIN_BL              4       /* PWM LEDC dieu chinh do sang 30%/60%/100% */
+#define LCD_PIN_BL              26      /* PWM LEDC dieu chinh do sang 30%/60%/100% */
 
 #define LCD_H_RES               320
 #define LCD_V_RES               240
@@ -38,13 +38,13 @@
 #define LCD_BL_LEDC_CHANNEL     LEDC_CHANNEL_0
 #define LCD_BL_LEDC_FREQ_HZ     5000
 
-/* ---- Cam ung dien tro XPT2046 tren bus SPI2 (HSPI) rieng ---- */
-#define TOUCH_SPI_HOST          SPI2_HOST
-#define TOUCH_PIN_SCLK          32
-#define TOUCH_PIN_MOSI          33
-#define TOUCH_PIN_MISO          35
-#define TOUCH_PIN_CS            25      /* Keo HIGH truoc khi init LCD */
-#define TOUCH_PIN_IRQ           27      /* Active LOW, internal pull-up */
+/* ---- Cam ung dien tro XPT2046 tren bus SPI3 (VSPI) rieng (thang hang 1-1 voi Jump TFT) ---- */
+#define TOUCH_SPI_HOST          SPI3_HOST
+#define TOUCH_PIN_SCLK          25
+#define TOUCH_PIN_MOSI          32
+#define TOUCH_PIN_MISO          35      /* Input-only, khop T_DO */
+#define TOUCH_PIN_CS            33      /* Keo HIGH truoc khi init LCD */
+#define TOUCH_PIN_IRQ           19      /* Active LOW, internal pull-up */
 #define TOUCH_SPI_HZ            (1 * 1000 * 1000)
 #define TOUCH_SAMPLE_COUNT      5       /* Loc trung vi 5 mau lien tiep */
 #define TOUCH_Z1_MIN            70      /* Nguong ap luc cham toi thieu */

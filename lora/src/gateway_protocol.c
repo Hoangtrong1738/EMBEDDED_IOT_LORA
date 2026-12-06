@@ -65,9 +65,13 @@ static bool valid_control_frame(const uint8_t *frame, size_t length,
 
 bool gw_decode_packet(const uint8_t *packet, size_t length, gw_telemetry_t *out)
 {
-    if (packet == NULL || out == NULL || length != GW_TELEMETRY_PACKET_SIZE ||
-        packet[0] != GW_PACKET_MAGIC || !gw_node_id_valid(packet[1]) ||
-        read_u16_le(&packet[GW_CRC_OFFSET]) != crc16_modbus(packet, GW_CRC_OFFSET)) {
+    if (packet == NULL || out == NULL ||
+        (length != GW_TELEMETRY_PACKET_SIZE && length != GW_TELEMETRY_PACKET_SIZE_V2) ||
+        packet[0] != GW_PACKET_MAGIC || !gw_node_id_valid(packet[1])) {
+        return false;
+    }
+    const size_t crc_off = length - 2U;
+    if (read_u16_le(&packet[crc_off]) != crc16_modbus(packet, crc_off)) {
         return false;
     }
 
@@ -80,6 +84,13 @@ bool gw_decode_packet(const uint8_t *packet, size_t length, gw_telemetry_t *out)
     out->temperature_c    = (int16_t)read_u16_le(&packet[18]);
     out->humidity_percent = read_u16_le(&packet[20]);
     out->status           = packet[22];
+    if (length == GW_TELEMETRY_PACKET_SIZE_V2) {
+        out->relay_state     = packet[23];
+        out->has_relay_state = true;
+    } else {
+        out->relay_state     = 0U;
+        out->has_relay_state = false;
+    }
     return true;
 }
 
@@ -135,7 +146,8 @@ gw_sequence_result_t gw_accept_sequence(gw_rx_state_t *state, uint16_t sequence)
 }
 
 size_t gw_encode_config(uint8_t *frame, size_t capacity, uint8_t node_id,
-                        uint16_t sequence, const gw_limits_t *limits)
+                        uint16_t sequence, const gw_limits_t *limits,
+                        uint8_t relay_ctrl_flags)
 {
     uint16_t crc;
     if (frame == NULL || limits == NULL || !gw_node_id_valid(node_id) ||
@@ -153,7 +165,8 @@ size_t gw_encode_config(uint8_t *frame, size_t capacity, uint8_t node_id,
     write_u16_le(&frame[17], limits->hum_max);
     write_u16_le(&frame[19], limits->period_s);
     frame[21] = (uint8_t)(limits->en_mask & GW_LIMIT_MASK_ALL);
-    frame[22] = limits->buzzer_node ? 1U : 0U;
+    frame[22] = (uint8_t)((limits->buzzer_node ? GW_CTRL_BUZZER : 0U) |
+                          (relay_ctrl_flags & (GW_CTRL_RELAY_ON | GW_CTRL_AUTO_CUT | GW_CTRL_RESET_TRIP)));
     crc = crc16_modbus(frame, GW_CONFIG_FRAME_SIZE - 2U);
     write_u16_le(&frame[23], crc);
     return GW_CONFIG_FRAME_SIZE;

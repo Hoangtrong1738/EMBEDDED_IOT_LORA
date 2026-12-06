@@ -54,6 +54,9 @@ typedef struct {
     float           snr;
     uint8_t         node_id;
     gw_limits_t     lim;
+    gw_relay_cfg_t  relay_cfg;
+    bool            relay_on;
+    bool            relay_trip;
     gw_env_limits_t gw_env_lim;
     int16_t         gw_temp_x10;
     uint16_t        gw_hum_pct;
@@ -100,15 +103,25 @@ static void sntp_time_sync_cb(struct timeval *tv)
 
 static void start_sntp_once(void)
 {
-    if (s_sntp_started) return;
+    static uint8_t s_sntp_srv_idx = 0U;
+    static const char *const k_servers[2] = { "time.google.com", "pool.ntp.org" };
     setenv("TZ", "ICT-7", 1);
     tzset();
+    if (s_sntp_started) {
+        if (!gw_net_get_unix_time(NULL)) {
+            s_sntp_srv_idx ^= 1U;
+            esp_sntp_setservername(0, k_servers[s_sntp_srv_idx]);
+            (void)esp_sntp_restart();
+            ESP_LOGI(TAG, "SNTP retry (%s, GMT+7)", k_servers[s_sntp_srv_idx]);
+        }
+        return;
+    }
     esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-    esp_sntp_setservername(0, "pool.ntp.org");
+    esp_sntp_setservername(0, k_servers[0]);
     esp_sntp_set_time_sync_notification_cb(sntp_time_sync_cb);
     esp_sntp_init();
     s_sntp_started = true;
-    ESP_LOGI(TAG, "SNTP internal RTC started (pool.ntp.org, GMT+7)");
+    ESP_LOGI(TAG, "SNTP internal RTC started (%s, GMT+7)", k_servers[0]);
 }
 
 static uint32_t now_ms(void)
@@ -499,15 +512,86 @@ static bool parse_config_json(const char *json, gw_limits_patch_t *out)
     return out->field_mask != 0U;
 }
 
+static bool json_find_hhmm_min(const char *json, const char *key, uint16_t *out_min)
+{
+    char pat[32];
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    const char *p = strstr(json, pat);
+    if (p == NULL) return false;
+    p += strlen(pat);
+    while (*p != '\0' && (*p == ' ' || *p == '\t' || *p == ':' || *p == '\r' || *p == '\n')) p++;
+    if (*p != '"') return false;
+    p++;
+    int hh = 0, mm = 0;
+    if (sscanf(p, "%d:%d", &hh, &mm) == 2 && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        *out_min = (uint16_t)(hh * 60 + mm);
+        return true;
+    }
+    return false;
+}
+
+static bool parse_relay_json(const char *json, gw_relay_patch_t *out)
+{
+    if (json == NULL || out == NULL) return false;
+    if (json_is_internal_src(json)) return false;
+
+    memset(out, 0, sizeof(*out));
+    double v = 0.0;
+    uint16_t mins = 0U;
+
+    if (json_find_number(json, "relay_mode", &v)) {
+        int m = (int)llround(v);
+        if (m < 0) m = 0;
+        if (m > (int)GW_RELAY_AUTO) m = (int)GW_RELAY_AUTO;
+        out->cfg.mode = (uint8_t)m;
+        out->has_mode = true;
+    } else if (json_find_number(json, "relay_on", &v)) {
+        out->cfg.mode = (v != 0.0) ? (uint8_t)GW_RELAY_ON : (uint8_t)GW_RELAY_OFF;
+        out->has_mode = true;
+    }
+    if (json_find_number(json, "relay_auto_cut", &v)) {
+        out->cfg.auto_cut = (v != 0.0) ? 1U : 0U;
+        out->has_auto_cut = true;
+    }
+    if (json_find_number(json, "sched_on_min", &v)) {
+        int m = (int)llround(v);
+        if (m < 0) m = 0;
+        out->cfg.on_min = (uint16_t)(m % 1440);
+        out->has_on_min = true;
+    } else if (json_find_hhmm_min(json, "sched_on", &mins)) {
+        out->cfg.on_min = mins;
+        out->has_on_min = true;
+    }
+    if (json_find_number(json, "sched_off_min", &v)) {
+        int m = (int)llround(v);
+        if (m < 0) m = 0;
+        out->cfg.off_min = (uint16_t)(m % 1440);
+        out->has_off_min = true;
+    } else if (json_find_hhmm_min(json, "sched_off", &mins)) {
+        out->cfg.off_min = mins;
+        out->has_off_min = true;
+    }
+
+    return out->has_mode || out->has_auto_cut || out->has_on_min || out->has_off_min;
+}
+
 static int format_limits_json(char *buf, size_t cap, const gw_limits_t *lim,
+                              const gw_relay_cfg_t *rcfg, bool actual_on, bool tripped,
                               const char *src, bool node_synced)
 {
+    const uint8_t rmode = rcfg ? rcfg->mode : (uint8_t)GW_RELAY_AUTO;
+    const uint8_t rcut  = rcfg ? (rcfg->auto_cut ? 1U : 0U) : 1U;
+    const uint16_t ron  = rcfg ? rcfg->on_min : (18U * 60U);
+    const uint16_t roff = rcfg ? rcfg->off_min : (5U * 60U + 30U);
     return snprintf(
         buf, cap,
         "{\"period_s\":%u,\"volt_max\":%u,\"amp_max\":%.1f,\"watt_max\":%u,"
         "\"temp_max\":%u,\"hum_max\":%u,\"volt_en\":%u,\"amp_en\":%u,"
         "\"watt_en\":%u,\"temp_en\":%u,\"hum_en\":%u,\"buzzer\":%u,"
-        "\"buzzer_node\":%u,\"node_synced\":%u,\"src\":\"%s\"}",
+        "\"buzzer_node\":%u,\"relay_mode\":%u,\"relay_auto_cut\":%u,"
+        "\"sched_on_min\":%u,\"sched_off_min\":%u,"
+        "\"sched_on\":\"%02u:%02u\",\"sched_off\":\"%02u:%02u\","
+        "\"relay_on\":%u,\"relay_trip\":%u,\"node_synced\":%u,\"src\":\"%s\"}",
         (unsigned)lim->period_s, (unsigned)lim->volt_max,
         (double)lim->amp_max_x10 / 10.0, (unsigned)lim->watt_max,
         (unsigned)lim->temp_max, (unsigned)lim->hum_max,
@@ -518,6 +602,11 @@ static int format_limits_json(char *buf, size_t cap, const gw_limits_t *lim,
         (lim->en_mask & GW_LIMIT_MASK_HUM)  ? 1U : 0U,
         lim->buzzer ? 1U : 0U,
         lim->buzzer_node ? 1U : 0U,
+        (unsigned)rmode, (unsigned)rcut,
+        (unsigned)ron, (unsigned)roff,
+        (unsigned)(ron / 60U), (unsigned)(ron % 60U),
+        (unsigned)(roff / 60U), (unsigned)(roff % 60U),
+        actual_on ? 1U : 0U, tripped ? 1U : 0U,
         node_synced ? 1U : 0U,
         (src && src[0]) ? src : "gw");
 }
@@ -589,7 +678,7 @@ static bool mqtt_send_subscribe(int fd, uint16_t pkt_id, const char *topic)
 
 static bool mqtt_send_publish(int fd, const char *topic, const char *payload, bool retain)
 {
-    uint8_t pkt[512];
+    uint8_t pkt[640];
     const size_t tlen = strlen(topic);
     const size_t plen = strlen(payload);
     const size_t rem_len = 2U + tlen + plen;
@@ -763,12 +852,25 @@ static void handle_inbound_publish(const char *topic, const char *payload, bool 
     }
 
     gw_limits_patch_t patch;
-    if (!parse_config_json(payload, &patch)) return;
+    const bool has_lim = parse_config_json(payload, &patch);
+    gw_relay_patch_t rpatch;
+    const bool has_rly = parse_relay_json(payload, &rpatch);
 
-    ESP_LOGI(TAG, "MQTT config RX node=%u mask=0x%04X", (unsigned)node_id,
-             (unsigned)patch.field_mask);
-    if (s_cb.on_mqtt_config != NULL) {
-        s_cb.on_mqtt_config(node_id, &patch);
+    if (has_lim) {
+        ESP_LOGI(TAG, "MQTT config RX node=%u mask=0x%04X", (unsigned)node_id,
+                 (unsigned)patch.field_mask);
+        if (s_cb.on_mqtt_config != NULL) {
+            s_cb.on_mqtt_config(node_id, &patch);
+        }
+    }
+    if (has_rly) {
+        ESP_LOGI(TAG, "MQTT relay RX node=%u mode=%u cut=%u on=%u off=%u",
+                 (unsigned)node_id, (unsigned)rpatch.cfg.mode,
+                 (unsigned)rpatch.cfg.auto_cut, (unsigned)rpatch.cfg.on_min,
+                 (unsigned)rpatch.cfg.off_min);
+        if (s_cb.on_mqtt_relay != NULL) {
+            s_cb.on_mqtt_relay(node_id, &rpatch);
+        }
     }
 }
 
@@ -807,7 +909,8 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
         snprintf(payload, pay_cap,
                  "{\"node_id\":%u,\"seq\":%u,\"volt\":%.1f,\"amp\":%.2f,"
                  "\"watt\":%.1f,\"kwh\":%.2f,\"temp\":%d,\"hum\":%u,"
-                 "\"rssi\":%d,\"snr\":%.1f,\"status\":%u,\"pzem_ok\":%u,\"dht_ok\":%u%s}",
+                 "\"rssi\":%d,\"snr\":%.1f,\"status\":%u,\"pzem_ok\":%u,\"dht_ok\":%u,"
+                 "\"relay\":%u,\"relay_trip\":%u,\"relay_mode\":%u%s}",
                  (unsigned)t->node_id, (unsigned)t->seq,
                  (double)t->voltage_v,
                  (double)t->current_ma / 1000.0,
@@ -819,6 +922,9 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
                  (unsigned)hmi_st,
                  (hmi_st & GW_HMI_ST_PZEM_ERR) ? 0U : 1U,
                  (hmi_st & GW_HMI_ST_DHT_ERR) ? 0U : 1U,
+                 m->relay_on ? 1U : 0U,
+                 m->relay_trip ? 1U : 0U,
+                 (unsigned)m->relay_cfg.mode,
                  ts_part);
         *out_retain = false;
         return true;
@@ -827,7 +933,8 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
          * KHONG ghi nguoc len topic lenh /config de tranh vong lap va lenh cu. */
         snprintf(topic, topic_cap, "%s/node%u/config_state",
                  GW_MQTT_TOPIC_PREFIX, (unsigned)m->node_id);
-        format_limits_json(payload, pay_cap, &m->lim, m->src, m->node_synced);
+        format_limits_json(payload, pay_cap, &m->lim, &m->relay_cfg,
+                           m->relay_on, m->relay_trip, m->src, m->node_synced);
         *out_retain = true;
         return true;
     } else if (m->kind == PUB_KIND_GW_STATE) {
@@ -902,7 +1009,7 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
 static void process_pub_item(int fd, const mqtt_pub_msg_t *m)
 {
     char topic[96];
-    char payload[320];
+    char payload[448];
     bool retain = false;
     if (format_pub_item(m, topic, sizeof(topic), payload, sizeof(payload), &retain)) {
         (void)mqtt_send_publish(fd, topic, payload, retain);
@@ -912,7 +1019,7 @@ static void process_pub_item(int fd, const mqtt_pub_msg_t *m)
 static void process_pub_item_4g(const mqtt_pub_msg_t *m)
 {
     char topic[96];
-    char payload[320];
+    char payload[448];
     bool retain = false;
     if (format_pub_item(m, topic, sizeof(topic), payload, sizeof(payload), &retain)) {
         (void)gw_modem_mqtt_publish(topic, payload, retain);
@@ -1008,6 +1115,13 @@ static void net_mqtt_task(void *arg)
                     lock_net();
                     s_status.wifi_rssi = ap.rssi;
                     unlock_net();
+                }
+                /* Neu da co Wi-Fi ma chua dong bo duoc gio -> thu lai SNTP moi 15s */
+                static uint32_t s_last_sntp_retry_ms = 0U;
+                if (!gw_net_get_unix_time(NULL) &&
+                    (uint32_t)(t - s_last_sntp_retry_ms) >= 15000U) {
+                    s_last_sntp_retry_ms = t;
+                    start_sntp_once();
                 }
             }
         }
@@ -1367,7 +1481,8 @@ bool gw_net_get_unix_time(int64_t *out_epoch)
     return true;
 }
 
-void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr)
+void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr,
+                              const gw_relay_cfg_t *rcfg, bool actual_on, bool tripped)
 {
     if (tlm == NULL || s_pub_queue == NULL) return;
     bool connected = false;
@@ -1375,25 +1490,40 @@ void gw_net_publish_telemetry(const gw_telemetry_t *tlm, int rssi, float snr)
     connected = s_status.mqtt_ok;
     unlock_net();
     if (!connected) return; /* Khong don goi telemetry cu khi dang mat mang MQTT */
-    mqtt_pub_msg_t m = {
-        .kind = PUB_KIND_TELEMETRY,
-        .tlm = *tlm,
-        .rssi = rssi,
-        .snr = snr,
-    };
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_TELEMETRY;
+    m.tlm = *tlm;
+    m.rssi = rssi;
+    m.snr = snr;
+    if (rcfg != NULL) {
+        m.relay_cfg = *rcfg;
+    } else {
+        gw_relay_defaults(tlm->node_id, &m.relay_cfg);
+    }
+    m.relay_on = actual_on;
+    m.relay_trip = tripped;
     (void)xQueueSend(s_pub_queue, &m, 0);
 }
 
 void gw_net_publish_config_state(uint8_t node_id, const gw_limits_t *lim,
+                                 const gw_relay_cfg_t *rcfg, bool actual_on, bool tripped,
                                  const char *src, bool node_synced)
 {
     if (!gw_node_id_valid(node_id) || lim == NULL || s_pub_queue == NULL) return;
-    mqtt_pub_msg_t m = {
-        .kind = PUB_KIND_CONFIG_SYNC,
-        .node_id = node_id,
-        .lim = *lim,
-        .node_synced = node_synced,
-    };
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_CONFIG_SYNC;
+    m.node_id = node_id;
+    m.lim = *lim;
+    if (rcfg != NULL) {
+        m.relay_cfg = *rcfg;
+    } else {
+        gw_relay_defaults(node_id, &m.relay_cfg);
+    }
+    m.relay_on = actual_on;
+    m.relay_trip = tripped;
+    m.node_synced = node_synced;
     strlcpy(m.src, (src && src[0]) ? src : "gw", sizeof(m.src));
     (void)xQueueSend(s_pub_queue, &m, 0);
 }

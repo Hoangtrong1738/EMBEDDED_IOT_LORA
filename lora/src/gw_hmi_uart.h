@@ -38,6 +38,7 @@ typedef struct {
 typedef struct {
     void (*on_sync)(void);
     void (*on_set_limits)(uint8_t node_id, const gw_limits_t *limits);
+    void (*on_set_relay)(uint8_t node_id, const gw_relay_cfg_t *relay_cfg);
     void (*on_set_gw_env)(const gw_env_limits_t *limits);
     void (*on_set_net)(gw_net_mode_t mode, bool mqtt_en, bool gw_bz, gw_hmi_net_action_t action);
     void (*on_set_wifi)(const char *ssid, const char *pass);
@@ -48,6 +49,8 @@ typedef struct {
 esp_err_t gw_hmi_uart_start(const gw_hmi_callbacks_t *callbacks);
 esp_err_t gw_hmi_send_tlm(const gw_telemetry_t *tlm, int rssi, float snr);
 esp_err_t gw_hmi_send_lim(uint8_t node_id, const gw_limits_t *lim);
+esp_err_t gw_hmi_send_relay(uint8_t node_id, const gw_relay_cfg_t *cfg,
+                            bool actual_on, bool tripped);
 esp_err_t gw_hmi_send_gw_env(int16_t temp_x10, uint16_t hum_pct, uint8_t status);
 esp_err_t gw_hmi_send_gw_lim(const gw_env_limits_t *lim);
 esp_err_t gw_hmi_send_net(const gw_net_status_t *net);

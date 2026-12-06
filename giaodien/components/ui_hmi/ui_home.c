@@ -163,12 +163,14 @@ static lv_obj_t *s_detail_diag;
 static lv_obj_t *s_detail_alert_box;
 static lv_obj_t *s_detail_alert_lbl;
 
-/* ---- Cai dat nguong Node ---- */
+/* ---- Cai dat Node (2 trang: Trang 1 Nguong & Coi, Trang 2 Den & Hen gio) ---- */
 static lv_obj_t *s_node_top;
 static lv_obj_t *s_node_nav_btns[3];
 static lv_obj_t *s_node_title;
 static lv_obj_t *s_node_rst_btn;
 static lv_obj_t *s_node_save_btn;
+static lv_obj_t *s_node_p1;
+static lv_obj_t *s_node_p2;
 static lv_obj_t *s_node_rows[6];
 static lv_obj_t *s_node_names[6];
 static lv_obj_t *s_node_values[6];
@@ -180,6 +182,23 @@ static lv_obj_t *s_bz_node_btn;
 static lv_obj_t *s_bz_node_lbl;
 static lv_obj_t *s_bz_gw_btn;
 static lv_obj_t *s_bz_gw_lbl;
+static lv_obj_t *s_rly_title;
+static lv_obj_t *s_rly_st_pill;
+static lv_obj_t *s_rly_st_lbl;
+static lv_obj_t *s_rly_mode_btns[3];
+static lv_obj_t *s_rly_sched_rows[2];
+static lv_obj_t *s_rly_sched_names[2];
+static lv_obj_t *s_rly_sched_vals[2];
+static lv_obj_t *s_rly_sched_minus[2];
+static lv_obj_t *s_rly_sched_plus[2];
+static lv_obj_t *s_rly_cut_btn;
+static lv_obj_t *s_rly_cut_lbl;
+static lv_obj_t *s_rly_reset_btn;
+static lv_obj_t *s_node_pager;
+static lv_obj_t *s_node_pg_prev_btn;
+static lv_obj_t *s_node_pg_lbl;
+static lv_obj_t *s_node_pg_next_btn;
+static uint8_t s_node_set_page = 0U;
 
 /* ---- Cai dat Mang & He thong + Ban phim Wi-Fi ---- */
 static lv_obj_t *s_net_top;
@@ -409,7 +428,7 @@ static void apply_theme(bool force)
     }
     set_txt_c(s_detail_diag, p->text);
 
-    /* Node settings chrome */
+    /* Node settings chrome (2 pages: Nguong & Coi / Den & Hen gio) */
     style_box(s_node_top, p->topbar, p->border, 0, 0);
     lv_obj_set_style_border_side(s_node_top, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_node_top, 2, LV_PART_MAIN);
@@ -419,12 +438,26 @@ static void apply_theme(bool force)
     set_txt_c(s_node_title, p->text);
     style_outline_btn(s_node_rst_btn, p->btn_bg, p->btn_border, p->text);
     style_solid_btn(s_node_save_btn, p->green, model.dark_theme ? lv_color_black() : lv_color_white());
+    style_box(s_node_p1, p->bg, p->bg, 0, 0);
+    style_box(s_node_p2, p->bg, p->bg, 0, 0);
     for (uint32_t i = 0; i < 6; ++i) {
         style_box(s_node_rows[i], p->card, p->border, 2, 6);
         set_txt_c(s_node_names[i], p->text);
         style_outline_btn(s_node_minus_btns[i], p->btn_bg, p->red, p->red);
         style_outline_btn(s_node_plus_btns[i], p->btn_bg, p->primary, p->primary);
     }
+    set_txt_c(s_rly_title, p->text);
+    for (uint32_t i = 0; i < 2; ++i) {
+        style_box(s_rly_sched_rows[i], p->card, p->border, 2, 6);
+        set_txt_c(s_rly_sched_names[i], p->text);
+        style_outline_btn(s_rly_sched_minus[i], p->btn_bg, p->red, p->red);
+        style_outline_btn(s_rly_sched_plus[i], p->btn_bg, p->primary, p->primary);
+    }
+    style_outline_btn(s_rly_reset_btn, p->btn_bg, p->primary, p->primary);
+    style_box(s_node_pager, p->topbar, p->border, 0, 0);
+    lv_obj_set_style_border_side(s_node_pager, LV_BORDER_SIDE_TOP, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_node_pager, 1, LV_PART_MAIN);
+    set_txt_c(s_node_pg_lbl, p->text);
 
     /* Network settings chrome */
     style_box(s_net_top, p->topbar, p->border, 0, 0);
@@ -734,6 +767,7 @@ static void open_node_set_cb(lv_event_t *event)
     hmi_model_t model;
     hmi_model_get_snapshot(&model);
     node_edit_load_from_model(&model, true);
+    s_node_set_page = 0U;
     s_save_state = 0U;
     s_seen_ack_cnt = model.last_ack.counter;
     node_set_refresh();
@@ -1359,19 +1393,72 @@ static void node_buzzer_cb(lv_event_t *event)
     node_commit_limits();
 }
 
+static void relay_commit(const hmi_relay_t *r);
+
 static void node_save_cb(lv_event_t *event)
 {
     (void)event;
-    node_commit_limits();
+    if (s_node_set_page == 1U) {
+        hmi_model_t model;
+        hmi_model_get_snapshot(&model);
+        hmi_relay_t r = model.nodes[s_active_node].relay;
+        relay_commit(&r);
+        if (s_edit_dirty) {
+            node_commit_limits();
+        }
+    } else {
+        node_commit_limits();
+    }
 }
 
 static void node_restore_cb(lv_event_t *event)
 {
     (void)event;
-    hmi_limits_defaults(&s_edit_lim);
-    s_edit_node = s_active_node;
-    /* Khoi phuc mac dinh va gui luon xuong Gateway + Node (dong nhat voi Node-RED) */
-    node_commit_limits();
+    if (s_node_set_page == 1U) {
+        hmi_relay_t r;
+        hmi_relay_defaults((uint8_t)(s_active_node + 1U), &r);
+        relay_commit(&r);
+    } else {
+        hmi_limits_defaults(&s_edit_lim);
+        s_edit_node = s_active_node;
+        /* Khoi phuc mac dinh va gui luon xuong Gateway + Node (dong nhat voi Node-RED) */
+        node_commit_limits();
+    }
+}
+
+static void node_set_prev_page_cb(lv_event_t *event)
+{
+    (void)event;
+    if (s_node_set_page > 0U) {
+        s_node_set_page = 0U;
+        node_set_refresh();
+    }
+}
+
+static void node_set_next_page_cb(lv_event_t *event)
+{
+    (void)event;
+    if (s_node_set_page == 0U) {
+        node_flush_pending_commit();
+        s_node_set_page = 1U;
+        node_set_refresh();
+    }
+}
+
+static void node_set_gesture_cb(lv_event_t *event)
+{
+    (void)event;
+    lv_indev_t *indev = lv_indev_active();
+    if (indev == NULL) return;
+    const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+    if (dir == LV_DIR_LEFT && s_node_set_page == 0U) {
+        node_flush_pending_commit();
+        s_node_set_page = 1U;
+        node_set_refresh();
+    } else if (dir == LV_DIR_RIGHT && s_node_set_page == 1U) {
+        s_node_set_page = 0U;
+        node_set_refresh();
+    }
 }
 
 static void node_prev_cb(lv_event_t *event)
@@ -1483,6 +1570,67 @@ static void gw_set_bz_cb(lv_event_t *event)
 }
 
 /* =========================================================================
+ * Den & Hen gio bat tat Callbacks (Trang 2 trong SETTING Node)
+ * ========================================================================= */
+static void relay_commit(const hmi_relay_t *r)
+{
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    hmi_model_set_local_relay((uint8_t)(s_active_node + 1U), r, lv_tick_get());
+    if (!model.demo_mode) {
+        report_send_error("RLYSET", hmi_proto_send_rlyset((uint8_t)(s_active_node + 1U), r));
+    }
+    if (lv_screen_active() == s_detail) detail_refresh();
+    else if (lv_screen_active() == s_node_set) node_set_refresh();
+}
+
+static void relay_mode_cb(lv_event_t *event)
+{
+    const hmi_relay_mode_t mode = (hmi_relay_mode_t)(intptr_t)lv_event_get_user_data(event);
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    hmi_relay_t r = model.nodes[s_active_node].relay;
+    r.mode = mode;
+    relay_commit(&r);
+}
+
+static void relay_sched_step_cb(lv_event_t *event)
+{
+    const intptr_t code = (intptr_t)lv_event_get_user_data(event);
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    hmi_relay_t r = model.nodes[s_active_node].relay;
+    const int32_t delta = (code < 0) ? -30 : 30;
+    const int32_t field = (code < 0) ? (int32_t)(-code) : (int32_t)code;
+    if (field == 1) {
+        r.on_min = (uint16_t)(((int32_t)r.on_min + delta + 1440) % 1440);
+    } else if (field == 2) {
+        r.off_min = (uint16_t)(((int32_t)r.off_min + delta + 1440) % 1440);
+    }
+    relay_commit(&r);
+}
+
+static void relay_cut_cb(lv_event_t *event)
+{
+    (void)event;
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    hmi_relay_t r = model.nodes[s_active_node].relay;
+    r.auto_cut = !r.auto_cut;
+    relay_commit(&r);
+}
+
+static void relay_reset_cb(lv_event_t *event)
+{
+    (void)event;
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    hmi_relay_t r = model.nodes[s_active_node].relay;
+    /* Gui lai lenh RLYSET de mo khoa trang thai tu ngat qua tai & dong bo lai STM32 */
+    relay_commit(&r);
+}
+
+/* =========================================================================
  * Refresh Helpers (High-Contrast ILI9341)
  * ========================================================================= */
 static void node_state_pill_colors(const ui_palette_t *p, hmi_node_state_t st,
@@ -1586,6 +1734,14 @@ static void home_refresh(void)
         lv_color_t pill_bg, pill_bd, pill_fg;
         const char *pill_txt = "OFF";
         node_state_pill_colors(p, nd->state, &pill_bg, &pill_bd, &pill_fg, &pill_txt);
+        if (connected && nd->relay.tripped) {
+            pill_bg = p->red;
+            pill_bd = p->red;
+            pill_fg = lv_color_white();
+            pill_txt = "NGẮT QT";
+        } else if (nd->state == HMI_NODE_ONLINE) {
+            pill_txt = nd->relay.actual_on ? "ON•ĐÈN" : "ON•TẮT";
+        }
         style_box(s_home_st_pills[i], pill_bg, pill_bd, 1, 5);
         lv_label_set_text(s_home_st_lbls[i], pill_txt);
         set_txt_c(s_home_st_lbls[i], pill_fg);
@@ -1716,50 +1872,75 @@ static void detail_refresh(void)
     char vals[6][24];
     int32_t fills[6] = {0, 0, 0, 0, 0, 0};
     const int32_t tw = 134;
+    const bool pzem_err = (nd->status & HMI_ST_PZEM_ERR) != 0U;
+    const bool dht_err  = (nd->status & HMI_ST_DHT_ERR) != 0U;
     if (connected && nd->has_data) {
-        snprintf(vals[0], sizeof(vals[0]), "%.1f V", nd->voltage_x10 / 10.0f);
-        snprintf(vals[1], sizeof(vals[1]), "%.2f A", nd->current_ma / 1000.0f);
-        snprintf(vals[2], sizeof(vals[2]), "%.0f W", nd->power_mw / 1000.0f);
-        snprintf(vals[3], sizeof(vals[3]), "%.2f", nd->energy_wh / 1000.0f);
-        snprintf(vals[4], sizeof(vals[4]), "%.1f\xC2\xB0""C", nd->temp_x10 / 10.0f);
-        snprintf(vals[5], sizeof(vals[5]), "%u %%", (unsigned)nd->hum_pct);
-
-        fills[0] = calc_fill_w(nd->voltage_x10, (uint32_t)l->volt_max * 10U, tw);
-        fills[1] = calc_fill_w(nd->current_ma, (uint32_t)l->amp_max_x10 * 100U, tw);
-        fills[2] = calc_fill_w(nd->power_mw, (uint32_t)l->watt_max * 1000U, tw);
-        fills[3] = nd->energy_wh > 0U ? (tw * 60 / 100) : 0;
-        fills[4] = nd->temp_x10 > 0 ? calc_fill_w((uint32_t)nd->temp_x10, (uint32_t)l->temp_max * 10U, tw) : 0;
-        fills[5] = calc_fill_w(nd->hum_pct, l->hum_max, tw);
+        if (pzem_err) {
+            snprintf(vals[0], sizeof(vals[0]), "LỖI PZEM");
+            snprintf(vals[1], sizeof(vals[1]), "LỖI PZEM");
+            snprintf(vals[2], sizeof(vals[2]), "LỖI PZEM");
+            snprintf(vals[3], sizeof(vals[3]), "--");
+        } else {
+            snprintf(vals[0], sizeof(vals[0]), "%.1f V", nd->voltage_x10 / 10.0f);
+            snprintf(vals[1], sizeof(vals[1]), "%.2f A", nd->current_ma / 1000.0f);
+            snprintf(vals[2], sizeof(vals[2]), "%.0f W", nd->power_mw / 1000.0f);
+            snprintf(vals[3], sizeof(vals[3]), "%.2f", nd->energy_wh / 1000.0f);
+            fills[0] = calc_fill_w(nd->voltage_x10, (uint32_t)l->volt_max * 10U, tw);
+            fills[1] = calc_fill_w(nd->current_ma, (uint32_t)l->amp_max_x10 * 100U, tw);
+            fills[2] = calc_fill_w(nd->power_mw, (uint32_t)l->watt_max * 1000U, tw);
+            fills[3] = nd->energy_wh > 0U ? (tw * 60 / 100) : 0;
+        }
+        if (dht_err) {
+            snprintf(vals[4], sizeof(vals[4]), "LỖI DHT");
+            snprintf(vals[5], sizeof(vals[5]), "LỖI DHT");
+        } else {
+            snprintf(vals[4], sizeof(vals[4]), "%.1f\xC2\xB0""C", nd->temp_x10 / 10.0f);
+            snprintf(vals[5], sizeof(vals[5]), "%u %%", (unsigned)nd->hum_pct);
+            fills[4] = nd->temp_x10 > 0 ? calc_fill_w((uint32_t)nd->temp_x10, (uint32_t)l->temp_max * 10U, tw) : 0;
+            fills[5] = calc_fill_w(nd->hum_pct, l->hum_max, tw);
+        }
     } else {
         for (uint32_t i = 0; i < 6; ++i) snprintf(vals[i], sizeof(vals[i]), "--");
     }
 
     const uint8_t masks[6] = {HMI_MASK_VOLT, HMI_MASK_AMP, HMI_MASK_WATT, 0U, HMI_MASK_TEMP, HMI_MASK_HUM};
+    const bool card_err[6] = {pzem_err, pzem_err, pzem_err, pzem_err, dht_err, dht_err};
     for (uint32_t i = 0; i < 6; ++i) {
-        const bool al = connected && masks[i] != 0U && ((nd->alarm_mask & masks[i]) != 0U);
-        const lv_color_t c = al ? p->red : (connected ? param_color(p, i) : p->muted);
+        const bool is_err = connected && nd->has_data && card_err[i];
+        const bool al = connected && !card_err[i] && masks[i] != 0U && ((nd->alarm_mask & masks[i]) != 0U);
+        const lv_color_t c = (connected && card_err[i]) ? p->purple :
+                             al ? p->red : (connected ? param_color(p, i) : p->muted);
+        lv_obj_set_style_text_font(s_detail_values[i],
+                                   is_err ? &ui_font_vn_14 : &lv_font_montserrat_20, LV_PART_MAIN);
         lv_label_set_text(s_detail_lims[i], lims[i]);
         lv_label_set_text(s_detail_values[i], vals[i]);
         set_txt_c(s_detail_values[i], c);
-        style_box(s_detail_acc_bars[i], al ? p->red : param_color(p, i), al ? p->red : param_color(p, i), 0, 2);
+        style_box(s_detail_acc_bars[i], (connected && card_err[i]) ? p->purple : (al ? p->red : param_color(p, i)),
+                  (connected && card_err[i]) ? p->purple : (al ? p->red : param_color(p, i)), 0, 2);
         lv_obj_set_width(s_detail_fills[i], fills[i]);
         style_box(s_detail_fills[i], c, c, 0, 2);
     }
 
+    const hmi_relay_t *r = &nd->relay;
+    const char *lamp_txt =
+        r->tripped ? "Đèn: NGẮT QT!" :
+        (r->mode == HMI_RELAY_AUTO) ? (r->actual_on ? "Đèn: BẬT (Hẹn)" : "Đèn: TẮT (Hẹn)") :
+        ((r->actual_on || r->mode == HMI_RELAY_ON) ? "Đèn: BẬT" : "Đèn: TẮT");
+
     char diag[96];
     struct tm now_tm = {0};
     if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 SNR:%.1f \xE2\x80\xA2 %us \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %us \xE2\x80\xA2 %s \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
                  nd->has_rf ? (int)nd->rssi : 0,
-                 nd->has_rf ? (nd->snr_x10 / 10.0f) : 0.0f,
                  (unsigned)l->period_s,
+                 lamp_txt,
                  now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
                  now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
     } else {
-        snprintf(diag, sizeof(diag), "RSSI: %ddBm \xE2\x80\xA2 SNR: %.1fdB \xE2\x80\xA2 %us",
+        snprintf(diag, sizeof(diag), "RSSI: %ddBm \xE2\x80\xA2 %us \xE2\x80\xA2 %s",
                  nd->has_rf ? (int)nd->rssi : 0,
-                 nd->has_rf ? (nd->snr_x10 / 10.0f) : 0.0f,
-                 (unsigned)l->period_s);
+                 (unsigned)l->period_s,
+                 lamp_txt);
     }
     lv_label_set_text(s_detail_diag, diag);
 
@@ -1770,23 +1951,24 @@ static void detail_refresh(void)
                                          "LỖI CẢM BIẾN";
     const char *banner_txt =
         !connected                       ? "NODE MẤT KẾT NỐI (OFF)" :
+        r->tripped                       ? "ĐÈN TỰ NGẮT QUÁ TẢI! (VÀO SETTING MỞ)" :
         nd->alarm_mask                   ? "VƯỢT NGƯỠNG - CẢNH BÁO!" :
         nd->warn_mask                    ? "GẦN NGƯỠNG - THEO DÕI" :
         nd->state == HMI_NODE_SENSOR_ERR ? sensor_err_txt :
                                            "NODE ĐÃ KẾT NỐI (ON) • AN TOÀN";
     const lv_color_t b_bg =
         !connected                       ? p->red_bg :
-        nd->alarm_mask                   ? p->red :
+        (r->tripped || nd->alarm_mask)   ? p->red :
         nd->warn_mask                    ? p->amber_bg :
         nd->state == HMI_NODE_SENSOR_ERR ? p->purple_bg : p->green_bg;
     const lv_color_t b_bd =
         !connected                       ? p->red :
-        nd->alarm_mask                   ? p->red :
+        (r->tripped || nd->alarm_mask)   ? p->red :
         nd->warn_mask                    ? p->amber :
         nd->state == HMI_NODE_SENSOR_ERR ? p->purple : p->green;
     const lv_color_t b_fg =
         !connected                       ? p->red :
-        nd->alarm_mask                   ? lv_color_white() :
+        (r->tripped || nd->alarm_mask)   ? lv_color_white() :
         nd->warn_mask                    ? p->amber :
         nd->state == HMI_NODE_SENSOR_ERR ? p->purple : p->green;
 
@@ -1820,7 +2002,7 @@ static void node_set_refresh(void)
     const bool synced = model.nodes[s_active_node].config_synced;
 
     char title[32];
-    snprintf(title, sizeof(title), "NGƯỠNG N%02u%s", (unsigned)(s_active_node + 1U),
+    snprintf(title, sizeof(title), "SETTING N%02u%s", (unsigned)(s_active_node + 1U),
              s_edit_dirty ? "*" : (synced ? "" : "…"));
     lv_label_set_text(s_node_title, title);
 
@@ -1873,7 +2055,7 @@ static void node_set_refresh(void)
     const bool this_node_snd = (model.nodes[s_active_node].state == HMI_NODE_ALARM &&
                                 l->buzzer_node != 0U);
     if (this_node_snd) {
-        lv_label_set_text(s_bz_node_lbl, "CÒI NODE: KÊU!");
+        lv_label_set_text(s_bz_node_lbl, "CÒI NODE: KÊU");
         style_solid_btn(s_bz_node_btn, p->red, lv_color_white());
     } else if (l->buzzer_node != 0U) {
         lv_label_set_text(s_bz_node_lbl, "CÒI NODE: BẬT");
@@ -1884,7 +2066,7 @@ static void node_set_refresh(void)
     }
 
     if (gw_bz_snd && l->buzzer_gw != 0U) {
-        lv_label_set_text(s_bz_gw_lbl, "CÒI GW: KÊU!");
+        lv_label_set_text(s_bz_gw_lbl, "CÒI GW: KÊU");
         style_solid_btn(s_bz_gw_btn, p->red, lv_color_white());
     } else if (l->buzzer_gw != 0U) {
         lv_label_set_text(s_bz_gw_lbl, "CÒI GW: BẬT");
@@ -1892,6 +2074,80 @@ static void node_set_refresh(void)
     } else {
         lv_label_set_text(s_bz_gw_lbl, "CÒI GW: TẮT");
         style_outline_btn(s_bz_gw_btn, p->card, p->divider, p->muted);
+    }
+
+    /* ---- Trang 2/2: Den & Hen gio bat tat ---- */
+    const hmi_relay_t *r = &model.nodes[s_active_node].relay;
+    char hdr_buf[48];
+    struct tm now_tm = {0};
+    if (hmi_model_get_local_time(&now_tm)) {
+        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d",
+                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                 now_tm.tm_hour, now_tm.tm_min);
+    } else {
+        snprintf(hdr_buf, sizeof(hdr_buf), "HẸN GIỜ ĐÈN \xE2\x80\xA2 Chờ giờ");
+    }
+    lv_label_set_text(s_rly_title, hdr_buf);
+
+    if (r->tripped) {
+        style_box(s_rly_st_pill, p->red, p->red, 0, 5);
+        lv_label_set_text(s_rly_st_lbl, "NGẮT QT!");
+        set_txt_c(s_rly_st_lbl, lv_color_white());
+    } else if (r->actual_on) {
+        style_box(s_rly_st_pill, p->green_bg, p->green, 1, 5);
+        lv_label_set_text(s_rly_st_lbl, "ĐANG BẬT");
+        set_txt_c(s_rly_st_lbl, p->green);
+    } else {
+        style_box(s_rly_st_pill, p->card, p->divider, 1, 5);
+        lv_label_set_text(s_rly_st_lbl, "ĐANG TẮT");
+        set_txt_c(s_rly_st_lbl, p->muted);
+    }
+
+    const hmi_relay_mode_t modes[3] = {HMI_RELAY_OFF, HMI_RELAY_ON, HMI_RELAY_AUTO};
+    for (uint32_t i = 0; i < 3; ++i) {
+        const bool act = (r->mode == modes[i]);
+        if (act) {
+            const lv_color_t c = (i == 0U) ? p->red : ((i == 1U) ? p->green : p->primary);
+            style_solid_btn(s_rly_mode_btns[i], c,
+                            (i == 1U && model.dark_theme) ? lv_color_black() : lv_color_white());
+        } else {
+            style_outline_btn(s_rly_mode_btns[i], p->card, p->border, p->text);
+        }
+    }
+
+    char tbuf[16];
+    snprintf(tbuf, sizeof(tbuf), "%02u:%02u", (unsigned)(r->on_min / 60U), (unsigned)(r->on_min % 60U));
+    lv_label_set_text(s_rly_sched_vals[0], tbuf);
+    set_txt_c(s_rly_sched_vals[0], (r->mode == HMI_RELAY_AUTO) ? p->green : p->muted);
+
+    snprintf(tbuf, sizeof(tbuf), "%02u:%02u", (unsigned)(r->off_min / 60U), (unsigned)(r->off_min % 60U));
+    lv_label_set_text(s_rly_sched_vals[1], tbuf);
+    set_txt_c(s_rly_sched_vals[1], (r->mode == HMI_RELAY_AUTO) ? p->amber : p->muted);
+
+    lv_label_set_text(s_rly_cut_lbl, r->auto_cut ? "TỰ NGẮT QUÁ TẢI: BẬT" : "TỰ NGẮT QUÁ TẢI: TẮT");
+    style_outline_btn(s_rly_cut_btn,
+                      r->auto_cut ? p->green_bg : p->card,
+                      r->auto_cut ? p->green : p->divider,
+                      r->auto_cut ? p->green : p->muted);
+
+    lv_label_set_text(lv_obj_get_child(s_rly_reset_btn, 0),
+                      r->tripped ? "MỞ KHÓA" : "GỬI LẠI");
+    if (r->tripped) {
+        style_solid_btn(s_rly_reset_btn, p->amber, lv_color_black());
+    } else {
+        style_outline_btn(s_rly_reset_btn, p->btn_bg, p->primary, p->primary);
+    }
+
+    /* Chuyen trang 1/2 <-> 2/2 trong cung man SETTING */
+    lv_obj_set_hidden(s_node_p1, s_node_set_page != 0U);
+    lv_obj_set_hidden(s_node_p2, s_node_set_page != 1U);
+    lv_label_set_text(s_node_pg_lbl, (s_node_set_page == 0U) ? "Trang 1/2" : "Trang 2/2");
+    if (s_node_set_page == 0U) {
+        style_outline_btn(s_node_pg_prev_btn, p->card, p->divider, p->muted);
+        style_solid_btn(s_node_pg_next_btn, p->primary, p->primary_txt);
+    } else {
+        style_solid_btn(s_node_pg_prev_btn, p->primary, p->primary_txt);
+        style_outline_btn(s_node_pg_next_btn, p->card, p->divider, p->muted);
     }
 }
 
@@ -1925,12 +2181,12 @@ static void net_set_refresh(void)
     char line2[96];
     struct tm now_tm = {0};
     if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 RTC: %02d/%02d/%04d %02d:%02d:%02d",
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 Giờ: %02d/%02d/%04d %02d:%02d:%02d",
                  model.net.mqtt_ok ? "OK" : (model.net.mqtt_en ? "Chờ" : "Tắt"),
                  now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
                  now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
     } else {
-        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 4G: %s \xE2\x80\xA2 RTC: Chờ SNTP",
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 4G: %s \xE2\x80\xA2 Chờ đồng bộ giờ",
                  model.net.mqtt_ok ? "OK" : (model.net.mqtt_en ? "Chờ" : "Tắt"),
                  model.net.g4_ok ? model.net.operator_name : "OFF");
     }
@@ -2056,8 +2312,12 @@ static void gw_info_refresh(void)
         lv_label_set_text(s_gw_lims[i], lims[i]);
         lv_label_set_text(s_gw_values[i], vals[i]);
         if (i < 2U) {
+            const bool dht_err = !gw_lost && g->has_dht && ((g->status & HMI_ST_DHT_ERR) != 0U);
             const bool al = !gw_lost && g->has_dht && ((g->alarm_mask & dmasks[i]) != 0U);
-            const lv_color_t c = al ? p->red : ((!gw_lost && g->has_dht) ? base_c[i] : p->muted);
+            const lv_color_t c = dht_err ? p->purple :
+                                 (al ? p->red : ((!gw_lost && g->has_dht) ? base_c[i] : p->muted));
+            lv_obj_set_style_text_font(s_gw_values[i],
+                                       dht_err ? &ui_font_vn_14 : &lv_font_montserrat_20, LV_PART_MAIN);
             set_txt_c(s_gw_values[i], c);
             style_box(s_gw_acc_bars[i], al ? p->red : base_c[i], al ? p->red : base_c[i], 0, 2);
             lv_obj_set_width(s_gw_fills[i], fills[i]);
@@ -2078,7 +2338,7 @@ static void gw_info_refresh(void)
                  now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
                  now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
     } else {
-        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 Chu kỳ DHT: %us \xE2\x80\xA2 Chờ SNTP",
+        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 Chờ đồng bộ giờ",
                  hmi_net_mode_label(model.net.mode), (unsigned)l->period_s);
     }
     lv_label_set_text(s_gw_diag, diag);
@@ -2382,7 +2642,7 @@ static void energy_refresh(void)
                  (unsigned long)(y0 % 100U), (unsigned long)((y0 / 100U) % 100U), (unsigned long)(y0 / 10000U),
                  (unsigned long)(y6 % 100U), (unsigned long)((y6 / 100U) % 100U), (unsigned long)(y6 / 10000U));
     } else {
-        snprintf(foot_buf, sizeof(foot_buf), "Tự lưu NVS - Chờ đồng bộ ngày RTC");
+        snprintf(foot_buf, sizeof(foot_buf), "Tự lưu NVS - Chờ đồng bộ ngày giờ");
     }
     lv_label_set_text(s_eng_foot_lbl, foot_buf);
 
@@ -2451,7 +2711,8 @@ static void ui_refresh_cb(lv_timer_t *timer)
     }
 
     bool clock_ticked = false;
-    if (active == s_home || active == s_detail || active == s_net_set || active == s_gw_info) {
+    if (active == s_home || active == s_detail || active == s_net_set || active == s_gw_info ||
+        (active == s_node_set && s_node_set_page == 1U)) {
         const time_t now_s = time(NULL);
         if ((int64_t)now_s >= 1700000000LL && now_s != s_last_clock_sec) {
             s_last_clock_sec = now_s;
@@ -2655,7 +2916,10 @@ static void detail_build(void)
     lv_obj_set_clickable(s_detail_alert_box, true);
     lv_obj_add_event_cb(s_detail_alert_box, open_alarm_log_cb, LV_EVENT_CLICKED, NULL);
     s_detail_alert_lbl = lv_label_create(s_detail_alert_box);
-    lv_obj_set_style_text_font(s_detail_alert_lbl, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_width(s_detail_alert_lbl, 304);
+    lv_label_set_long_mode(s_detail_alert_lbl, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_detail_alert_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_detail_alert_lbl, &ui_font_vn_12, LV_PART_MAIN);
     lv_obj_set_clickable(s_detail_alert_lbl, false);
     lv_obj_center(s_detail_alert_lbl);
 }
@@ -2664,26 +2928,33 @@ static void node_set_build(void)
 {
     s_node_set = lv_obj_create(NULL);
     style_screen(s_node_set);
+    lv_obj_add_event_cb(s_node_set, node_set_gesture_cb, LV_EVENT_GESTURE, NULL);
 
-    s_node_top = make_panel(s_node_set, 0, 0, 320, 30, 0);
-    s_node_nav_btns[0] = make_btn(s_node_top, "< BACK", 2, 2, 64, 25, &lv_font_montserrat_14);
+    /* Topbar co dinh (y=0..28) cho ca Trang 1 va Trang 2 */
+    s_node_top = make_panel(s_node_set, 0, 0, 320, 28, 0);
+    s_node_nav_btns[0] = make_btn(s_node_top, "< BACK", 2, 2, 58, 23, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_node_nav_btns[0], open_home_cb, LV_EVENT_CLICKED, NULL);
-    s_node_nav_btns[1] = make_btn(s_node_top, "-", 68, 2, 22, 25, &lv_font_montserrat_16);
+    s_node_nav_btns[1] = make_btn(s_node_top, "-", 62, 2, 20, 23, &lv_font_montserrat_16);
     lv_obj_add_event_cb(s_node_nav_btns[1], node_prev_cb, LV_EVENT_CLICKED, NULL);
-    s_node_nav_btns[2] = make_btn(s_node_top, "+", 92, 2, 22, 25, &lv_font_montserrat_16);
+    s_node_nav_btns[2] = make_btn(s_node_top, "+", 84, 2, 20, 23, &lv_font_montserrat_16);
     lv_obj_add_event_cb(s_node_nav_btns[2], node_next_cb, LV_EVENT_CLICKED, NULL);
 
     s_node_title = lv_label_create(s_node_top);
-    lv_obj_set_pos(s_node_title, 117, 6);
-    lv_obj_set_width(s_node_title, 99);
+    lv_obj_set_pos(s_node_title, 106, 5);
+    lv_obj_set_width(s_node_title, 110);
     lv_label_set_long_mode(s_node_title, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_node_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_node_title, &ui_font_vn_14, LV_PART_MAIN);
 
-    s_node_rst_btn = make_btn(s_node_top, "RST", 218, 2, 44, 25, &lv_font_montserrat_14);
+    s_node_rst_btn = make_btn(s_node_top, "RST", 218, 2, 44, 23, &lv_font_montserrat_14);
     lv_obj_add_event_cb(s_node_rst_btn, node_restore_cb, LV_EVENT_CLICKED, NULL);
 
-    s_node_save_btn = make_btn(s_node_top, "LƯU", 265, 2, 53, 25, &ui_font_vn_12);
+    s_node_save_btn = make_btn(s_node_top, "LƯU", 265, 2, 53, 23, &ui_font_vn_12);
     lv_obj_add_event_cb(s_node_save_btn, node_save_cb, LV_EVENT_CLICKED, NULL);
+
+    /* ---- Trang 1/2 (y=28..211): Nguong canh bao & Coi ---- */
+    s_node_p1 = make_panel(s_node_set, 0, 28, 320, 183, 0);
+    lv_obj_add_flag(s_node_p1, LV_OBJ_FLAG_GESTURE_BUBBLE);
 
     const char *names[6] = {"Chu kỳ", "Điện áp", "Dòng",
                             "Công suất", "Nhiệt độ", "Độ ẩm"};
@@ -2692,41 +2963,121 @@ static void node_set_build(void)
 
     for (uint32_t i = 0; i < 6; ++i) {
         const int32_t x = 4 + (int32_t)(i % 2U) * 158;
-        const int32_t y = 36 + (int32_t)(i / 2U) * 52;
-        s_node_rows[i] = make_panel(s_node_set, x, y, 154, 48, 6);
+        const int32_t y = 3 + (int32_t)(i / 2U) * 47;
+        s_node_rows[i] = make_panel(s_node_p1, x, y, 154, 44, 6);
+        lv_obj_add_flag(s_node_rows[i], LV_OBJ_FLAG_GESTURE_BUBBLE);
 
         s_node_names[i] = lv_label_create(s_node_rows[i]);
         lv_label_set_text(s_node_names[i], names[i]);
-        lv_obj_set_pos(s_node_names[i], 4, 4);
+        lv_obj_set_pos(s_node_names[i], 4, 3);
         lv_obj_set_width(s_node_names[i], 68);
         lv_label_set_long_mode(s_node_names[i], LV_LABEL_LONG_CLIP);
         lv_obj_set_style_text_font(s_node_names[i], &ui_font_vn_12, LV_PART_MAIN);
 
         s_node_values[i] = lv_label_create(s_node_rows[i]);
-        lv_obj_set_pos(s_node_values[i], 4, 22);
+        lv_obj_set_pos(s_node_values[i], 4, 20);
         lv_obj_set_width(s_node_values[i], 68);
         lv_obj_set_style_text_font(s_node_values[i], &lv_font_montserrat_16, LV_PART_MAIN);
 
-        s_node_minus_btns[i] = make_btn(s_node_rows[i], "-", 72, 10, 22, 28, &lv_font_montserrat_16);
+        s_node_minus_btns[i] = make_btn(s_node_rows[i], "-", 72, 8, 22, 28, &lv_font_montserrat_16);
         lv_obj_add_event_cb(s_node_minus_btns[i], node_step_cb, LV_EVENT_CLICKED, (void *)minus[i]);
-        s_node_plus_btns[i] = make_btn(s_node_rows[i], "+", 96, 10, 22, 28, &lv_font_montserrat_16);
+        s_node_plus_btns[i] = make_btn(s_node_rows[i], "+", 96, 8, 22, 28, &lv_font_montserrat_16);
         lv_obj_add_event_cb(s_node_plus_btns[i], node_step_cb, LV_EVENT_CLICKED, (void *)plus[i]);
 
         if (i > 0U) {
-            s_node_en_btns[i - 1U] = make_btn(s_node_rows[i], "BẬT", 120, 10, 30, 28, &ui_font_vn_12);
+            s_node_en_btns[i - 1U] = make_btn(s_node_rows[i], "BẬT", 120, 8, 30, 28, &ui_font_vn_12);
             s_node_en_lbls[i - 1U] = lv_obj_get_child(s_node_en_btns[i - 1U], 0);
             lv_obj_add_event_cb(s_node_en_btns[i - 1U], node_enable_cb, LV_EVENT_CLICKED,
                                 (void *)(intptr_t)(1U << (i - 1U)));
         }
     }
 
-    s_bz_node_btn = make_btn(s_node_set, "CÒI NODE: BẬT", 4, 196, 154, 38, &ui_font_vn_14);
+    s_bz_node_btn = make_btn(s_node_p1, "CÒI NODE: BẬT", 4, 146, 154, 33, &ui_font_vn_12);
     s_bz_node_lbl = lv_obj_get_child(s_bz_node_btn, 0);
     lv_obj_add_event_cb(s_bz_node_btn, node_buzzer_cb, LV_EVENT_CLICKED, (void *)0);
 
-    s_bz_gw_btn = make_btn(s_node_set, "CÒI GW: BẬT", 162, 196, 154, 38, &ui_font_vn_14);
+    s_bz_gw_btn = make_btn(s_node_p1, "CÒI GW: BẬT", 162, 146, 154, 33, &ui_font_vn_12);
     s_bz_gw_lbl = lv_obj_get_child(s_bz_gw_btn, 0);
     lv_obj_add_event_cb(s_bz_gw_btn, node_buzzer_cb, LV_EVENT_CLICKED, (void *)1);
+
+    /* ---- Trang 2/2 (y=28..211): Den & Hen gio bat tat den ---- */
+    s_node_p2 = make_panel(s_node_set, 0, 28, 320, 183, 0);
+    lv_obj_add_flag(s_node_p2, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_hidden(s_node_p2, true);
+
+    s_rly_title = lv_label_create(s_node_p2);
+    lv_label_set_text(s_rly_title, "HẸN GIỜ ĐÈN");
+    lv_obj_set_pos(s_rly_title, 6, 6);
+    lv_obj_set_width(s_rly_title, 202);
+    lv_label_set_long_mode(s_rly_title, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_font(s_rly_title, &ui_font_vn_14, LV_PART_MAIN);
+
+    s_rly_st_pill = make_panel(s_node_p2, 212, 3, 104, 22, 5);
+    s_rly_st_lbl = lv_label_create(s_rly_st_pill);
+    lv_obj_set_style_text_font(s_rly_st_lbl, &ui_font_vn_12, LV_PART_MAIN);
+    lv_obj_center(s_rly_st_lbl);
+
+    /* 3 che do: TAT DEN / BAT DEN / HEN GIO */
+    const char *mnames[3] = {"TẮT ĐÈN", "BẬT ĐÈN", "HẸN GIỜ"};
+    const int32_t mx[3] = {4, 106, 208};
+    const int32_t mw[3] = {98, 98, 108};
+    const hmi_relay_mode_t mvals[3] = {HMI_RELAY_OFF, HMI_RELAY_ON, HMI_RELAY_AUTO};
+    for (uint32_t i = 0; i < 3; ++i) {
+        s_rly_mode_btns[i] = make_btn(s_node_p2, mnames[i], mx[i], 30, mw[i], 30, &ui_font_vn_14);
+        lv_obj_add_event_cb(s_rly_mode_btns[i], relay_mode_cb, LV_EVENT_CLICKED, (void *)(intptr_t)mvals[i]);
+    }
+
+    /* 2 dong chinh gio bat / tat den (buoc 30 phut) */
+    const char *snames[2] = {"Giờ bật đèn", "Giờ tắt đèn"};
+    const intptr_t mcodes[2] = {-1, -2};
+    const intptr_t pcodes[2] = { 1,  2};
+    for (uint32_t i = 0; i < 2; ++i) {
+        const int32_t y = 65 + (int32_t)i * 40;
+        s_rly_sched_rows[i] = make_panel(s_node_p2, 4, y, 312, 36, 6);
+        lv_obj_add_flag(s_rly_sched_rows[i], LV_OBJ_FLAG_GESTURE_BUBBLE);
+
+        s_rly_sched_names[i] = lv_label_create(s_rly_sched_rows[i]);
+        lv_label_set_text(s_rly_sched_names[i], snames[i]);
+        lv_obj_set_pos(s_rly_sched_names[i], 8, 9);
+        lv_obj_set_width(s_rly_sched_names[i], 128);
+        lv_obj_set_style_text_font(s_rly_sched_names[i], &ui_font_vn_14, LV_PART_MAIN);
+
+        s_rly_sched_minus[i] = make_btn(s_rly_sched_rows[i], "-30p", 140, 4, 44, 28, &ui_font_vn_12);
+        lv_obj_add_event_cb(s_rly_sched_minus[i], relay_sched_step_cb, LV_EVENT_CLICKED, (void *)mcodes[i]);
+
+        s_rly_sched_vals[i] = lv_label_create(s_rly_sched_rows[i]);
+        lv_label_set_text(s_rly_sched_vals[i], "18:00");
+        lv_obj_set_pos(s_rly_sched_vals[i], 186, 7);
+        lv_obj_set_width(s_rly_sched_vals[i], 72);
+        lv_obj_set_style_text_align(s_rly_sched_vals[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+        lv_obj_set_style_text_font(s_rly_sched_vals[i], &lv_font_montserrat_20, LV_PART_MAIN);
+
+        s_rly_sched_plus[i] = make_btn(s_rly_sched_rows[i], "+30p", 260, 4, 44, 28, &ui_font_vn_12);
+        lv_obj_add_event_cb(s_rly_sched_plus[i], relay_sched_step_cb, LV_EVENT_CLICKED, (void *)pcodes[i]);
+    }
+
+    /* Bao ve tu ngat qua tai + Nut mo khoa / gui lai */
+    s_rly_cut_btn = make_btn(s_node_p2, "TỰ NGẮT QUÁ TẢI: BẬT", 4, 146, 212, 33, &ui_font_vn_12);
+    s_rly_cut_lbl = lv_obj_get_child(s_rly_cut_btn, 0);
+    lv_obj_add_event_cb(s_rly_cut_btn, relay_cut_cb, LV_EVENT_CLICKED, NULL);
+
+    s_rly_reset_btn = make_btn(s_node_p2, "GỬI LẠI", 220, 146, 96, 33, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_rly_reset_btn, relay_reset_cb, LV_EVENT_CLICKED, NULL);
+
+    /* Thanh chuyen trang co dinh o day (y=211..240) */
+    s_node_pager = make_panel(s_node_set, 0, 211, 320, 29, 0);
+    s_node_pg_prev_btn = make_btn(s_node_pager, "< NGƯỠNG", 4, 3, 98, 23, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_node_pg_prev_btn, node_set_prev_page_cb, LV_EVENT_CLICKED, NULL);
+
+    s_node_pg_lbl = lv_label_create(s_node_pager);
+    lv_label_set_text(s_node_pg_lbl, "Trang 1/2");
+    lv_obj_set_pos(s_node_pg_lbl, 104, 6);
+    lv_obj_set_width(s_node_pg_lbl, 112);
+    lv_obj_set_style_text_align(s_node_pg_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_node_pg_lbl, &ui_font_vn_12, LV_PART_MAIN);
+
+    s_node_pg_next_btn = make_btn(s_node_pager, "ĐÈN & GIỜ >", 218, 3, 98, 23, &ui_font_vn_12);
+    lv_obj_add_event_cb(s_node_pg_next_btn, node_set_next_page_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static void net_set_build(void)
@@ -2898,7 +3249,7 @@ static void net_set_build(void)
     lv_obj_set_style_text_font(s_scan_empty_lbl, &ui_font_vn_14, LV_PART_MAIN);
 
     for (uint32_t i = 0; i < HMI_WIFI_SCAN_MAX; ++i) {
-        s_scan_btns[i] = make_btn(s_scan_panel, "--", 6, 32 + (int32_t)i * 34, 296, 30, &lv_font_montserrat_14);
+        s_scan_btns[i] = make_btn(s_scan_panel, "--", 6, 32 + (int32_t)i * 34, 296, 30, &ui_font_vn_14);
         lv_obj_set_hidden(s_scan_btns[i], true);
         lv_obj_add_event_cb(s_scan_btns[i], wifi_pick_ap_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
     }
@@ -3245,7 +3596,7 @@ static void energy_build(void)
     }
 
     s_eng_foot_lbl = lv_label_create(s_eng_chart_box);
-    lv_label_set_text(s_eng_foot_lbl, "Tự lưu NVS - Chờ RTC");
+    lv_label_set_text(s_eng_foot_lbl, "Tự lưu NVS - Chờ giờ");
     lv_obj_set_pos(s_eng_foot_lbl, 6, 190);
     lv_obj_set_width(s_eng_foot_lbl, 212);
     lv_obj_set_style_text_align(s_eng_foot_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);

@@ -55,6 +55,32 @@ typedef enum {
     LIM_COUNT
 } gw_limit_id_t;
 
+typedef enum {
+    GW_RELAY_OFF  = 0,     /* Tat thu cong */
+    GW_RELAY_ON   = 1,     /* Bat thu cong */
+    GW_RELAY_AUTO = 2,     /* Tu dong bat/tat theo lich RTC noi (tiet kiem dien) */
+} gw_relay_mode_t;
+
+typedef struct {
+    uint8_t  mode;         /* gw_relay_mode_t: 0=OFF, 1=ON, 2=AUTO */
+    uint8_t  auto_cut;     /* 1=Tu ngat Relay bao ve khi qua tai/qua ap/qua nhiet */
+    uint16_t on_min;       /* Phut bat trong ngay (0..1439), vd 18:00 = 1080 */
+    uint16_t off_min;      /* Phut tat trong ngay (0..1439), vd 05:30 = 330, 23:00 = 1380 */
+} gw_relay_cfg_t;
+
+typedef struct {
+    bool           has_mode;
+    bool           has_auto_cut;
+    bool           has_on_min;
+    bool           has_off_min;
+    gw_relay_cfg_t cfg;
+} gw_relay_patch_t;
+
+void gw_relay_defaults(uint8_t node_id, gw_relay_cfg_t *cfg);
+void gw_relay_clamp(gw_relay_cfg_t *cfg);
+void gw_relay_apply_patch(gw_relay_cfg_t *dst, const gw_relay_patch_t *patch);
+bool gw_relay_eval_schedule(const gw_relay_cfg_t *cfg, uint16_t now_min);
+
 void gw_limits_defaults(gw_limits_t *limits);
 void gw_limits_clamp(gw_limits_t *limits);
 void gw_limits_apply_patch(gw_limits_t *dst, const gw_limits_patch_t *patch);

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <time.h>
 
 #include "board_config.h"
 #include "driver/gpio.h"
@@ -20,6 +21,7 @@
 #include "gateway_state.h"
 #include "gw_dht11.h"
 #include "gw_hmi_uart.h"
+#include "gw_ota.h"
 #include "gw_limits.h"
 #include "gw_net_mqtt.h"
 #include "gw_nvs.h"
@@ -32,7 +34,7 @@
 #define CONFIG_RETRY_OFFLINE_MS    15000U
 #define POST_TLM_CONFIG_DELAY_MS   60U
 #define CONTROL_RESPONSE_WINDOW_MS 250U
-#define HMI_TIME_RESYNC_MS         300000U /* Dong bo lai gio RTC noi HMI moi 5 phut */
+#define HMI_TIME_RESYNC_MS          15000U /* Dong bo lai gio sang HMI moi 15s de khong bi mat dong ho */
 
 static const char *TAG = "gateway";
 
@@ -42,10 +44,12 @@ typedef enum {
     APP_EV_HEARTBEAT_ACK,
     APP_EV_HMI_SYNC,
     APP_EV_HMI_SET_LIMITS,
+    APP_EV_HMI_SET_RELAY,
     APP_EV_HMI_SET_NET,
     APP_EV_HMI_SET_WIFI,
     APP_EV_HMI_WIFI_SCAN,
     APP_EV_MQTT_CONFIG,
+    APP_EV_MQTT_RELAY,
     APP_EV_MQTT_GW_CMD,
     APP_EV_MQTT_GW_ENV_CFG,
     APP_EV_HMI_SET_GW_ENV,
@@ -64,6 +68,8 @@ typedef struct {
     int              rssi;
     float            snr;
     gw_limits_t      limits;
+    gw_relay_cfg_t   relay_cfg;
+    gw_relay_patch_t relay_patch;
     gw_env_limits_t  gw_env_lim;
     int16_t          dht_temp_x10;
     uint16_t         dht_hum_pct;
@@ -91,12 +97,24 @@ typedef struct {
     uint16_t             sequence;
     uint16_t             pre_delay_ms;
     gw_limits_t          limits;
+    uint8_t              relay_ctrl_flags;
 } radio_control_t;
 
 static QueueHandle_t s_app_events = NULL;
 static QueueHandle_t s_radio_controls = NULL;
 static TaskHandle_t s_radio_task = NULL;
 static volatile uint16_t s_gw_dht_period_s = 5U;
+
+static void gateway_ota_health_task(void *arg)
+{
+    (void)arg;
+    vTaskDelay(pdMS_TO_TICKS(30000U));
+    const esp_err_t err = gw_ota_mark_running_image_valid();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "OTA boot health confirmation failed: %s", esp_err_to_name(err));
+    }
+    vTaskDelete(NULL);
+}
 
 static uint32_t now_ms(void)
 {
@@ -127,6 +145,17 @@ static void cb_hmi_set_limits(uint8_t node_id, const gw_limits_t *limits)
         .type = APP_EV_HMI_SET_LIMITS,
         .node_id = node_id,
         .limits = *limits,
+    };
+    post_app_event(&ev);
+}
+
+static void cb_hmi_set_relay(uint8_t node_id, const gw_relay_cfg_t *relay_cfg)
+{
+    if (relay_cfg == NULL) return;
+    app_event_t ev = {
+        .type = APP_EV_HMI_SET_RELAY,
+        .node_id = node_id,
+        .relay_cfg = *relay_cfg,
     };
     post_app_event(&ev);
 }
@@ -207,6 +236,17 @@ static void cb_mqtt_config(uint8_t node_id, const gw_limits_patch_t *patch)
     post_app_event(&ev);
 }
 
+static void cb_mqtt_relay(uint8_t node_id, const gw_relay_patch_t *patch)
+{
+    if (patch == NULL) return;
+    app_event_t ev = {
+        .type = APP_EV_MQTT_RELAY,
+        .node_id = node_id,
+        .relay_patch = *patch,
+    };
+    post_app_event(&ev);
+}
+
 static void cb_mqtt_gw_cmd(bool has_mode, gw_net_mode_t mode,
                            bool has_mute, bool mute_all)
 {
@@ -283,17 +323,20 @@ static void send_control(const radio_control_t *control)
     size_t length = 0U;
     if (control->type == RADIO_CONTROL_CONFIG) {
         length = gw_encode_config(frame, sizeof(frame), control->node_id,
-                                  control->sequence, &control->limits);
-        ESP_LOGI(TAG, "LoRa TX 0xC1 -> Node %u seq=%u (per=%us V=%u A=%.1f W=%u T=%u H=%u mask=0x%02X bzN=%u)",
+                                  control->sequence, &control->limits,
+                                  control->relay_ctrl_flags);
+        ESP_LOGI(TAG, "LoRa TX 0xC1 -> Node %u seq=%u (per=%us V=%u A=%.1f W=%u T=%u H=%u mask=0x%02X bzN=%u rly=0x%02X)",
                  (unsigned)control->node_id, (unsigned)control->sequence,
                  (unsigned)control->limits.period_s, (unsigned)control->limits.volt_max,
                  (double)control->limits.amp_max_x10 / 10.0, (unsigned)control->limits.watt_max,
                  (unsigned)control->limits.temp_max, (unsigned)control->limits.hum_max,
-                 (unsigned)control->limits.en_mask, (unsigned)control->limits.buzzer_node);
+                 (unsigned)control->limits.en_mask, (unsigned)control->limits.buzzer_node,
+                 (unsigned)control->relay_ctrl_flags);
         char d[80];
-        snprintf(d, sizeof(d), "LoRa TX 0xC1 N%u seq=%u V=%u bzN=%u",
+        snprintf(d, sizeof(d), "LoRa TX 0xC1 N%u seq=%u V=%u bzN=%u rly=%u",
                  (unsigned)control->node_id, (unsigned)control->sequence,
-                 (unsigned)control->limits.volt_max, (unsigned)control->limits.buzzer_node);
+                 (unsigned)control->limits.volt_max, (unsigned)control->limits.buzzer_node,
+                 (control->relay_ctrl_flags & GW_CTRL_RELAY_ON) ? 1U : 0U);
         (void)gw_hmi_send_dbg(d);
     } else if (control->type == RADIO_CONTROL_HEARTBEAT) {
         length = gw_encode_heartbeat(frame, sizeof(frame), control->node_id,
@@ -414,14 +457,42 @@ static void gateway_radio_task(void *argument)
 /* =========================================================================
  * Gateway Coordinator Task (4 Nodes + HMI UART2 + MQTT + Alarm)
  * ========================================================================= */
+static bool eval_relay_desired(const gw_relay_cfg_t *rcfg, bool prev_desired)
+{
+    if (rcfg == NULL) return false;
+    if (rcfg->mode == (uint8_t)GW_RELAY_OFF) return false;
+    if (rcfg->mode == (uint8_t)GW_RELAY_ON)  return true;
+    int64_t epoch = 0;
+    if (!gw_net_get_unix_time(&epoch)) {
+        /* RTC noi chua dong bo tu Internet -> giu trang thai an toan hien tai */
+        return prev_desired;
+    }
+    time_t t = (time_t)epoch;
+    struct tm ti = {0};
+    localtime_r(&t, &ti);
+    const uint16_t now_min = (uint16_t)(ti.tm_hour * 60 + ti.tm_min);
+    return gw_relay_eval_schedule(rcfg, now_min);
+}
+
+static uint8_t make_relay_ctrl_flags(const gw_relay_cfg_t *rcfg, bool desired_on, bool reset_trip)
+{
+    uint8_t flags = 0U;
+    if (desired_on) flags |= GW_CTRL_RELAY_ON;
+    if (rcfg == NULL || rcfg->auto_cut != 0U) flags |= GW_CTRL_AUTO_CUT;
+    if (reset_trip) flags |= GW_CTRL_RESET_TRIP;
+    return flags;
+}
+
 static void queue_lora_config(uint8_t node_id, const gateway_state_t *st,
-                              const gw_limits_t *lim, uint16_t pre_delay_ms)
+                              const gw_limits_t *lim, uint8_t relay_ctrl_flags,
+                              uint16_t pre_delay_ms)
 {
     radio_control_t control = {
         .type = RADIO_CONTROL_CONFIG,
         .node_id = node_id,
         .pre_delay_ms = pre_delay_ms,
         .limits = *lim,
+        .relay_ctrl_flags = relay_ctrl_flags,
     };
     if (gateway_state_config_pending(st, &control.sequence)) {
         (void)xQueueSend(s_radio_controls, &control, 0U);
@@ -485,6 +556,10 @@ static void push_net_to_hmi(void)
 
 static void apply_node_limits(gw_nvs_config_t *cfg,
                               gateway_state_t nodes[GW_NODE_COUNT],
+                              const bool relay_desired[GW_NODE_COUNT],
+                              const bool relay_actual[GW_NODE_COUNT],
+                              const bool relay_tripped[GW_NODE_COUNT],
+                              const bool relay_reset_trip[GW_NODE_COUNT],
                               uint8_t node_id,
                               const gw_limits_t *new_limits,
                               const char *src,
@@ -522,11 +597,12 @@ static void apply_node_limits(gw_nvs_config_t *cfg,
     }
     update_aggregate_alarm(nodes, cfg->limits, cfg->gw_buzzer_en, now);
 
-    /* Luon danh dau config_pending (ke ca Node 02..04 chua len song) de dong bo ngay khi co song.
-     * Neu Node da provisioned thi phat ngay goi LoRa 0xC1 xuong Node STM32. */
     (void)gateway_state_queue_config(&nodes[idx]);
     if (nodes[idx].provisioned) {
-        queue_lora_config(node_id, &nodes[idx], &cfg->limits[idx], 0U);
+        const uint8_t rflags = make_relay_ctrl_flags(&cfg->relay[idx],
+                                                     relay_desired[idx],
+                                                     relay_reset_trip[idx]);
+        queue_lora_config(node_id, &nodes[idx], &cfg->limits[idx], rflags, 0U);
         nodes[idx].last_config_send_ms = now;
     }
 
@@ -540,12 +616,14 @@ static void apply_node_limits(gw_nvs_config_t *cfg,
 
     /* Dong bo nguoc lai HMI & Node-RED (config_state retained) */
     (void)gw_hmi_send_lim(node_id, &cfg->limits[idx]);
-    gw_net_publish_config_state(node_id, &cfg->limits[idx], src, false);
+    gw_net_publish_config_state(node_id, &cfg->limits[idx], &cfg->relay[idx],
+                                relay_actual[idx], relay_tripped[idx], src, false);
     if (gw_bz_changed) {
         for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
             if (i != idx) {
                 (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg->limits[i]);
-                gw_net_publish_config_state((uint8_t)(i + 1U), &cfg->limits[i],
+                gw_net_publish_config_state((uint8_t)(i + 1U), &cfg->limits[i], &cfg->relay[i],
+                                            relay_actual[i], relay_tripped[i],
                                             src, nodes[i].config_synced);
             }
         }
@@ -553,6 +631,52 @@ static void apply_node_limits(gw_nvs_config_t *cfg,
         if (last_net_tx_ms != NULL) *last_net_tx_ms = now;
         gw_net_publish_gw_state(src);
     }
+}
+
+static void apply_node_relay(gw_nvs_config_t *cfg,
+                             gateway_state_t nodes[GW_NODE_COUNT],
+                             bool relay_desired[GW_NODE_COUNT],
+                             bool relay_actual[GW_NODE_COUNT],
+                             bool relay_tripped[GW_NODE_COUNT],
+                             bool relay_reset_trip[GW_NODE_COUNT],
+                             uint8_t node_id,
+                             const gw_relay_cfg_t *new_relay,
+                             const char *src,
+                             uint32_t now)
+{
+    if (!gw_node_id_valid(node_id) || new_relay == NULL) return;
+    const uint8_t idx = (uint8_t)(node_id - 1U);
+    gw_relay_cfg_t clean = *new_relay;
+    gw_relay_clamp(&clean);
+
+    cfg->relay[idx] = clean;
+    (void)gw_nvs_save_relay(node_id, &cfg->relay[idx]);
+
+    relay_desired[idx] = eval_relay_desired(&cfg->relay[idx], relay_desired[idx]);
+    /* Nguoi dung chu dong chinh Relay -> gui co reset_trip de mo khoa neu truoc do bi tu ngat */
+    relay_reset_trip[idx] = true;
+    if (!relay_desired[idx] || !cfg->relay[idx].auto_cut) {
+        relay_tripped[idx] = false;
+    }
+
+    (void)gateway_state_queue_config(&nodes[idx]);
+    if (nodes[idx].provisioned) {
+        const uint8_t rflags = make_relay_ctrl_flags(&cfg->relay[idx],
+                                                     relay_desired[idx],
+                                                     relay_reset_trip[idx]);
+        queue_lora_config(node_id, &nodes[idx], &cfg->limits[idx], rflags, 0U);
+        nodes[idx].last_config_send_ms = now;
+    }
+
+    ESP_LOGI(TAG, "Applied relay [%s] Node %u: mode=%u des=%u cut=%u %02u:%02u->%02u:%02u",
+             src ? src : "gw", (unsigned)node_id, (unsigned)clean.mode,
+             relay_desired[idx] ? 1U : 0U, (unsigned)clean.auto_cut,
+             (unsigned)(clean.on_min / 60U), (unsigned)(clean.on_min % 60U),
+             (unsigned)(clean.off_min / 60U), (unsigned)(clean.off_min % 60U));
+
+    (void)gw_hmi_send_relay(node_id, &cfg->relay[idx], relay_actual[idx], relay_tripped[idx]);
+    gw_net_publish_config_state(node_id, &cfg->limits[idx], &cfg->relay[idx],
+                                relay_actual[idx], relay_tripped[idx], src, false);
 }
 
 static void push_time_to_hmi(uint32_t now, uint32_t *last_time_tx_ms)
@@ -569,9 +693,14 @@ static void gateway_process_task(void *argument)
 {
     gw_nvs_config_t cfg = *(const gw_nvs_config_t *)argument;
     gateway_state_t nodes[GW_NODE_COUNT];
+    bool relay_desired[GW_NODE_COUNT] = {false};
+    bool relay_actual[GW_NODE_COUNT] = {false};
+    bool relay_tripped[GW_NODE_COUNT] = {false};
+    bool relay_reset_trip[GW_NODE_COUNT] = {false};
     app_event_t ev;
     uint32_t last_net_tx_ms = 0U;
     uint32_t last_time_tx_ms = 0U;
+    uint32_t last_sched_check_ms = 0U;
     bool prev_mqtt_ok = false;
     bool time_pushed_once = false;
     bool gw_dht_ever_ok = false;
@@ -584,6 +713,7 @@ static void gateway_process_task(void *argument)
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
         /* Node 01 mac dinh co phan cung thuc; Node 02..04 tu kich hoat khi co goi LoRa */
         gateway_state_init(&nodes[i], (i == 0U), boot_ms);
+        relay_desired[i] = eval_relay_desired(&cfg.relay[i], false);
         /* Moi Node khi len song lan dau se tu dong nhan cau hinh NVS tu Gateway */
         (void)gateway_state_queue_config(&nodes[i]);
     }
@@ -613,6 +743,23 @@ static void gateway_process_task(void *argument)
                     nodes[idx].last_alert_mask = gw_alert_mask_with_limits(
                         &ev.telemetry, &cfg.limits[idx]);
 
+                    if (ev.telemetry.has_relay_state) {
+                        const bool act_on = (ev.telemetry.relay_state & GW_RELAY_ST_ON) != 0U;
+                        const bool tripped = (ev.telemetry.relay_state & GW_RELAY_ST_TRIPPED) != 0U;
+                        if (act_on != relay_actual[idx] || tripped != relay_tripped[idx]) {
+                            relay_actual[idx] = act_on;
+                            relay_tripped[idx] = tripped;
+                            (void)gw_hmi_send_relay(ev.node_id, &cfg.relay[idx], act_on, tripped);
+                            gw_net_publish_config_state(ev.node_id, &cfg.limits[idx], &cfg.relay[idx],
+                                                        act_on, tripped, "node", nodes[idx].config_synced);
+                            if (tripped) {
+                                char d[64];
+                                snprintf(d, sizeof(d), "N%02u: Den tu ngat qua tai!", (unsigned)ev.node_id);
+                                (void)gw_hmi_send_dbg(d);
+                            }
+                        }
+                    }
+
                     (void)gw_hmi_send_tlm(&ev.telemetry, ev.rssi, ev.snr);
                     {
                         static uint8_t s_prev_raw_st[GW_NODE_COUNT] = { 0xFFU, 0xFFU, 0xFFU, 0xFFU };
@@ -625,7 +772,8 @@ static void gateway_process_task(void *argument)
                             (void)gw_hmi_send_dbg(d);
                         }
                     }
-                    gw_net_publish_telemetry(&ev.telemetry, ev.rssi, ev.snr);
+                    gw_net_publish_telemetry(&ev.telemetry, ev.rssi, ev.snr,
+                                             &cfg.relay[idx], relay_actual[idx], relay_tripped[idx]);
                     update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
 
                     /* Tu dong re-sync cau hinh NVS khi Node moi khoi dong / reboot / reconnect */
@@ -642,7 +790,10 @@ static void gateway_process_task(void *argument)
 
                     /* Cua so vang sau telemetry ACK: STM32 chac chan dang o RX_CONTINUOUS -> gui 0xC1 ngay! */
                     if (gateway_state_config_pending(&nodes[idx], NULL)) {
-                        queue_lora_config(ev.node_id, &nodes[idx], &cfg.limits[idx],
+                        const uint8_t rflags = make_relay_ctrl_flags(&cfg.relay[idx],
+                                                                     relay_desired[idx],
+                                                                     relay_reset_trip[idx]);
+                        queue_lora_config(ev.node_id, &nodes[idx], &cfg.limits[idx], rflags,
                                           POST_TLM_CONFIG_DELAY_MS);
                         nodes[idx].last_config_send_ms = now;
                     }
@@ -660,8 +811,10 @@ static void gateway_process_task(void *argument)
                         (void)gw_hmi_send_dbg(d);
                         ESP_LOGI(TAG, "LoRa RX 0xC2 <- Node %u ACKed config seq=%u",
                                  (unsigned)ev.node_id, (unsigned)ev.sequence);
+                        relay_reset_trip[idx] = false;
                         (void)gw_hmi_send_ack("NODESYNC", ev.node_id, 0U);
-                        gw_net_publish_config_state(ev.node_id, &cfg.limits[idx], "node", true);
+                        gw_net_publish_config_state(ev.node_id, &cfg.limits[idx], &cfg.relay[idx],
+                                                    relay_actual[idx], relay_tripped[idx], "node", true);
                     }
                 }
                 break;
@@ -685,6 +838,7 @@ static void gateway_process_task(void *argument)
                 for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
                     const uint8_t nid = (uint8_t)(i + 1U);
                     (void)gw_hmi_send_lim(nid, &cfg.limits[i]);
+                    (void)gw_hmi_send_relay(nid, &cfg.relay[i], relay_actual[i], relay_tripped[i]);
                     if (nodes[i].has_telemetry &&
                         gateway_state_online(&nodes[i], cfg.limits[i].period_s, now)) {
                         (void)gw_hmi_send_tlm(&nodes[i].last_telemetry,
@@ -776,9 +930,20 @@ static void gateway_process_task(void *argument)
 
             case APP_EV_HMI_SET_LIMITS: {
                 if (!gw_node_id_valid(ev.node_id)) break;
-                apply_node_limits(&cfg, nodes, ev.node_id, &ev.limits, "hmi",
+                apply_node_limits(&cfg, nodes, relay_desired, relay_actual,
+                                  relay_tripped, relay_reset_trip,
+                                  ev.node_id, &ev.limits, "hmi",
                                   now, &last_net_tx_ms);
                 (void)gw_hmi_send_ack("SET", ev.node_id, 0U);
+                break;
+            }
+
+            case APP_EV_HMI_SET_RELAY: {
+                if (!gw_node_id_valid(ev.node_id)) break;
+                apply_node_relay(&cfg, nodes, relay_desired, relay_actual,
+                                 relay_tripped, relay_reset_trip,
+                                 ev.node_id, &ev.relay_cfg, "hmi", now);
+                (void)gw_hmi_send_ack("RLYSET", ev.node_id, 0U);
                 break;
             }
 
@@ -803,13 +968,17 @@ static void gateway_process_task(void *argument)
                         if (mute_req || unmute_req) {
                             (void)gateway_state_queue_config(&nodes[i]);
                             if (nodes[i].provisioned) {
+                                const uint8_t rflags = make_relay_ctrl_flags(&cfg.relay[i],
+                                                                             relay_desired[i],
+                                                                             relay_reset_trip[i]);
                                 queue_lora_config((uint8_t)(i + 1U), &nodes[i],
-                                                  &cfg.limits[i], 0U);
+                                                  &cfg.limits[i], rflags, 0U);
                                 nodes[i].last_config_send_ms = now;
                             }
                         }
                         (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg.limits[i]);
-                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i], &cfg.relay[i],
+                                                    relay_actual[i], relay_tripped[i],
                                                     "hmi", nodes[i].config_synced);
                     }
                 }
@@ -869,10 +1038,21 @@ static void gateway_process_task(void *argument)
                 const uint8_t idx = (uint8_t)(ev.node_id - 1U);
                 gw_limits_t merged = cfg.limits[idx];
                 gw_limits_apply_patch(&merged, &ev.patch);
-                /* Luon ap dung & day 0xC1 xuong Node khi nhan lenh live tu Node-RED
-                 * (ke ca khi giong NVS de nguoi dung co the bam Luu ep dong bo lai Node). */
-                apply_node_limits(&cfg, nodes, ev.node_id, &merged, "web",
+                apply_node_limits(&cfg, nodes, relay_desired, relay_actual,
+                                  relay_tripped, relay_reset_trip,
+                                  ev.node_id, &merged, "web",
                                   now, &last_net_tx_ms);
+                break;
+            }
+
+            case APP_EV_MQTT_RELAY: {
+                if (!gw_node_id_valid(ev.node_id)) break;
+                const uint8_t idx = (uint8_t)(ev.node_id - 1U);
+                gw_relay_cfg_t merged = cfg.relay[idx];
+                gw_relay_apply_patch(&merged, &ev.relay_patch);
+                apply_node_relay(&cfg, nodes, relay_desired, relay_actual,
+                                 relay_tripped, relay_reset_trip,
+                                 ev.node_id, &merged, "web", now);
                 break;
             }
 
@@ -892,12 +1072,16 @@ static void gateway_process_task(void *argument)
                         (void)gw_nvs_save_limits((uint8_t)(i + 1U), &cfg.limits[i]);
                         (void)gateway_state_queue_config(&nodes[i]);
                         if (nodes[i].provisioned) {
+                            const uint8_t rflags = make_relay_ctrl_flags(&cfg.relay[i],
+                                                                         relay_desired[i],
+                                                                         relay_reset_trip[i]);
                             queue_lora_config((uint8_t)(i + 1U), &nodes[i],
-                                              &cfg.limits[i], 0U);
+                                              &cfg.limits[i], rflags, 0U);
                             nodes[i].last_config_send_ms = now;
                         }
                         (void)gw_hmi_send_lim((uint8_t)(i + 1U), &cfg.limits[i]);
-                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i], &cfg.relay[i],
+                                                    relay_actual[i], relay_tripped[i],
                                                     "web", false);
                     }
                 }
@@ -925,7 +1109,8 @@ static void gateway_process_task(void *argument)
                 if (ns.mqtt_ok && !prev_mqtt_ok) {
                     /* Dong bo cau hinh hien tai trong NVS len Node-RED qua config_state + gateway/state */
                     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
-                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i],
+                        gw_net_publish_config_state((uint8_t)(i + 1U), &cfg.limits[i], &cfg.relay[i],
+                                                    relay_actual[i], relay_tripped[i],
                                                     "gw", nodes[i].config_synced);
                     }
                     gw_net_publish_gw_state("gw");
@@ -961,7 +1146,10 @@ static void gateway_process_task(void *argument)
                 const uint32_t retry_ms = online ? CONFIG_RETRY_ONLINE_MS
                                                  : CONFIG_RETRY_OFFLINE_MS;
                 if ((uint32_t)(now - nodes[i].last_config_send_ms) >= retry_ms) {
-                    queue_lora_config(node_id, &nodes[i], &cfg.limits[i], 0U);
+                    const uint8_t rflags = make_relay_ctrl_flags(&cfg.relay[i],
+                                                                 relay_desired[i],
+                                                                 relay_reset_trip[i]);
+                    queue_lora_config(node_id, &nodes[i], &cfg.limits[i], rflags, 0U);
                     nodes[i].last_config_send_ms = now;
                 }
             }
@@ -990,6 +1178,41 @@ static void gateway_process_task(void *argument)
         }
         if (alarm_dirty) {
             update_aggregate_alarm(nodes, cfg.limits, cfg.gw_buzzer_en, now);
+        }
+
+        /* Bo lap lich tu dong dong/cat Relay bang RTC noi (SNTP Wi-Fi / 4G BTS, GMT+7) */
+        if ((uint32_t)(now - last_sched_check_ms) >= 1000U) {
+            last_sched_check_ms = now;
+            if (gw_net_get_unix_time(NULL)) {
+                for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
+                    if (cfg.relay[i].mode != (uint8_t)GW_RELAY_AUTO) continue;
+                    const bool next_des = eval_relay_desired(&cfg.relay[i], relay_desired[i]);
+                    if (next_des != relay_desired[i]) {
+                        const uint8_t nid = (uint8_t)(i + 1U);
+                        relay_desired[i] = next_des;
+                        if (!next_des) {
+                            relay_tripped[i] = false;
+                        }
+                        ESP_LOGI(TAG, "RTC schedule -> Node %u Relay %s",
+                                 (unsigned)nid, next_des ? "ON" : "OFF");
+                        char d[56];
+                        snprintf(d, sizeof(d), "Hen gio -> N%02u Den %s",
+                                 (unsigned)nid, next_des ? "BAT" : "TAT");
+                        (void)gw_hmi_send_dbg(d);
+                        (void)gateway_state_queue_config(&nodes[i]);
+                        if (nodes[i].provisioned) {
+                            const uint8_t rflags = make_relay_ctrl_flags(&cfg.relay[i],
+                                                                         relay_desired[i],
+                                                                         relay_reset_trip[i]);
+                            queue_lora_config(nid, &nodes[i], &cfg.limits[i], rflags, 0U);
+                            nodes[i].last_config_send_ms = now;
+                        }
+                        (void)gw_hmi_send_relay(nid, &cfg.relay[i], relay_actual[i], relay_tripped[i]);
+                        gw_net_publish_config_state(nid, &cfg.limits[i], &cfg.relay[i],
+                                                    relay_actual[i], relay_tripped[i], "gw", false);
+                    }
+                }
+            }
         }
 
         /* Gui NET dinh ky moi 2.5s giu lien ket voi HMI (tranh timeout 10s) */
@@ -1136,6 +1359,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(gw_nvs_init());
     ESP_ERROR_CHECK(gw_nvs_load(&s_boot_cfg));
+    ESP_ERROR_CHECK(gw_ota_init());
     s_gw_dht_period_s = s_boot_cfg.gw_env_lim.period_s;
 
     const esp_err_t alarm_error = gateway_alarm_init();
@@ -1154,6 +1378,7 @@ void app_main(void)
     const gw_hmi_callbacks_t hmi_cb = {
         .on_sync = cb_hmi_sync,
         .on_set_limits = cb_hmi_set_limits,
+        .on_set_relay = cb_hmi_set_relay,
         .on_set_gw_env = cb_hmi_set_gw_env,
         .on_set_net = cb_hmi_set_net,
         .on_set_wifi = cb_hmi_set_wifi,
@@ -1167,6 +1392,7 @@ void app_main(void)
 
     const gw_net_callbacks_t net_cb = {
         .on_mqtt_config = cb_mqtt_config,
+        .on_mqtt_relay = cb_mqtt_relay,
         .on_mqtt_gw_cmd = cb_mqtt_gw_cmd,
         .on_mqtt_gw_env_cfg = cb_mqtt_gw_env_cfg,
         .on_mqtt_alarm_clear = cb_mqtt_alarm_clear,
@@ -1186,6 +1412,10 @@ void app_main(void)
                                 NULL, 2U, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "Gateway task creation failed");
         return;
+    }
+    if (xTaskCreate(gateway_ota_health_task, "ota_health", 2048U,
+                    NULL, 1U, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "OTA health task creation failed; pending image will rollback on reboot");
     }
     if (init_dio0_interrupt() != ESP_OK) {
         ESP_LOGW(TAG, "DIO0 interrupt unavailable; 20 ms radio fallback active");

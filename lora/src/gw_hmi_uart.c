@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -139,6 +140,19 @@ esp_err_t gw_hmi_send_lim(uint8_t node_id, const gw_limits_t *lim)
     return send_line(buf);
 }
 
+esp_err_t gw_hmi_send_relay(uint8_t node_id, const gw_relay_cfg_t *cfg,
+                            bool actual_on, bool tripped)
+{
+    if (!gw_node_id_valid(node_id) || cfg == NULL) return ESP_ERR_INVALID_ARG;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "RLY,%u,%u,%u,%u,%u,%u,%u",
+             (unsigned)node_id, (unsigned)cfg->mode,
+             actual_on ? 1U : 0U, tripped ? 1U : 0U,
+             cfg->auto_cut ? 1U : 0U,
+             (unsigned)cfg->on_min, (unsigned)cfg->off_min);
+    return send_line(buf);
+}
+
 esp_err_t gw_hmi_send_net(const gw_net_status_t *net)
 {
     if (net == NULL) return ESP_ERR_INVALID_ARG;
@@ -242,6 +256,7 @@ static void process_rx_line(char *line)
     if (n < 1) return;
 
     if (strcmp(f[0], "SYNC") == 0) {
+        ESP_LOGI(TAG, "HMI RX: SYNC");
         if (s_cb.on_sync != NULL) s_cb.on_sync();
         return;
     }
@@ -266,6 +281,24 @@ static void process_rx_line(char *line)
         lim.buzzer      = (uint8_t)(strtoul(f[10], NULL, 10) ? 1U : 0U);
         gw_limits_clamp(&lim);
         if (s_cb.on_set_limits != NULL) s_cb.on_set_limits(id, &lim);
+        return;
+    }
+
+    /* RLYSET,<id>,<mode>,<auto_cut>,<on_min>,<off_min> */
+    if (strcmp(f[0], "RLYSET") == 0 && n >= 6) {
+        const uint8_t id = (uint8_t)strtoul(f[1], NULL, 10);
+        if (!gw_node_id_valid(id)) {
+            (void)gw_hmi_send_ack("RLYSET", id, 1U);
+            return;
+        }
+        gw_relay_cfg_t rc;
+        gw_relay_defaults(id, &rc);
+        rc.mode     = (uint8_t)strtoul(f[2], NULL, 10);
+        rc.auto_cut = (uint8_t)(strtoul(f[3], NULL, 10) ? 1U : 0U);
+        rc.on_min   = (uint16_t)strtoul(f[4], NULL, 10);
+        rc.off_min  = (uint16_t)strtoul(f[5], NULL, 10);
+        gw_relay_clamp(&rc);
+        if (s_cb.on_set_relay != NULL) s_cb.on_set_relay(id, &rc);
         return;
     }
 
@@ -381,6 +414,7 @@ esp_err_t gw_hmi_uart_start(const gw_hmi_callbacks_t *callbacks)
                                      GATEWAY_UART2_RX_PIN,
                                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE),
                         TAG, "UART2 set pin failed");
+    (void)gpio_set_pull_mode((gpio_num_t)GATEWAY_UART2_RX_PIN, GPIO_PULLUP_ONLY);
     s_ready = true;
 
     const BaseType_t ok = xTaskCreatePinnedToCore(

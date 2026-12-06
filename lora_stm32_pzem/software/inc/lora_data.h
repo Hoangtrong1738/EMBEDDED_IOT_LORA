@@ -39,6 +39,18 @@
 
 #define ST_OVER_ANY_MASK  (ST_OVER_CURRENT | ST_OVER_TEMP | ST_OVER_VOLTAGE | \
                            ST_OVER_POWER | ST_OVER_HUMIDITY)
+#define ST_RELAY_TRIP_MASK (ST_OVER_CURRENT | ST_OVER_TEMP | ST_OVER_VOLTAGE | \
+                            ST_OVER_POWER)
+
+/* Bitmask dieu khien trong byte control_flags (byte 22 cua khung 0xC1, tuong thich nguoc bit0) */
+#define NODE_CTRL_BUZZER      (1U << 0) /* 1 = bat coi Node (PC14) */
+#define NODE_CTRL_RELAY_ON    (1U << 1) /* 1 = dong Relay (PB12), 0 = ngat Relay */
+#define NODE_CTRL_AUTO_CUT    (1U << 2) /* 1 = tu ngat Relay khi qua tai/qua ap/qua nhiet */
+#define NODE_CTRL_RESET_TRIP  (1U << 3) /* 1 = xoa khoa tu ngat de dong lai Relay */
+
+/* Bit trang thai Relay thuc te trong goi telemetry (Node -> Gateway) */
+#define NODE_RELAY_ST_ON       (1U << 0) /* 1 = Relay PB12 dang DONG */
+#define NODE_RELAY_ST_TRIPPED  (1U << 1) /* 1 = Da tu ngat bao ve do qua tai */
 
 /* Bitmask bat/tat kiem tra tung nguong (khop voi Gateway/HMI/Node-RED) */
 #define NODE_EN_VOLT      (1U << 0)
@@ -72,6 +84,7 @@ typedef struct __attribute__((packed))
     i16 temp;
     u16 hum;
     u8  status;
+    u8  relay_state;
     u16 crc16;
 } lora_data_pkt_t;
 
@@ -82,7 +95,7 @@ typedef struct __attribute__((packed))
     u16 seq;
 } ack_t;
 
-/* Goi lenh Gateway -> Node de doi nguong, chu ky gui, en_mask & coi Node (25 byte) */
+/* Goi lenh Gateway -> Node de doi nguong, chu ky gui, en_mask, coi & Relay (25 byte) */
 typedef struct __attribute__((packed))
 {
     u8  magic;
@@ -96,7 +109,7 @@ typedef struct __attribute__((packed))
     u16 hum_limit;
     u16 period_s;
     u8  en_mask;
-    u8  buzzer_node;
+    u8  control_flags;
     u16 crc16;
 } node_config_cmd_t;
 

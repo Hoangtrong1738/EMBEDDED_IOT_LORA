@@ -90,8 +90,29 @@ void hmi_limits_defaults(hmi_node_limits_t *lim)
 
 static uint32_t node_offline_timeout_ms(uint16_t period_s)
 {
-    const uint32_t dyn = (uint32_t)period_s * 1500U;
-    return (dyn > HMI_NODE_OFFLINE_MS) ? dyn : HMI_NODE_OFFLINE_MS;
+    /* HMI chi nhan goi TLM (khong nhan heartbeat), dung 2.5x chu ky (>=20s) de tranh bao OFF gia khi retry 1 goi.
+     * Khi mat ket noi thuc, Gateway van chu dong gui goi OFF,<id> ngay lap tuc. */
+    const uint32_t dyn = (uint32_t)period_s * 2500U;
+    return (dyn > 20000U) ? dyn : 20000U;
+}
+
+void hmi_relay_defaults(uint8_t node_id, hmi_relay_t *r)
+{
+    if (r == NULL) return;
+    r->mode      = HMI_RELAY_AUTO;
+    r->actual_on = false;
+    r->tripped   = false;
+    r->auto_cut  = true;
+    r->on_min    = 18U * 60U;
+    r->off_min   = ((node_id & 1U) == 0U) ? (23U * 60U) : (5U * 60U + 30U);
+}
+
+void hmi_relay_clamp(hmi_relay_t *r)
+{
+    if (r == NULL) return;
+    if (r->mode > HMI_RELAY_AUTO) r->mode = HMI_RELAY_AUTO;
+    if (r->on_min >= 1440U)  r->on_min  = (uint16_t)(r->on_min % 1440U);
+    if (r->off_min >= 1440U) r->off_min = (uint16_t)(r->off_min % 1440U);
 }
 
 void hmi_limits_clamp(hmi_node_limits_t *lim)
@@ -482,6 +503,7 @@ static void init_default_state_locked(void)
         s_model.nodes[i].id = (uint8_t)(i + 1U);
         s_model.nodes[i].provisioned = (i == 0U); /* Thuc te dang test 1 Node (Node 01) */
         hmi_limits_defaults(&s_model.nodes[i].limits);
+        hmi_relay_defaults((uint8_t)(i + 1U), &s_model.nodes[i].relay);
         s_model.nodes[i].state = (i == 0U) ? HMI_NODE_WAIT : HMI_NODE_STANDBY;
     }
     s_model.net.mode = HMI_NET_MODE_AUTO;
@@ -620,6 +642,39 @@ void hmi_model_apply_lim(uint8_t node_id, const hmi_node_limits_t *lim, uint32_t
     target->net.last_gw_rx_ms = now_ms;
     if (!s_model.demo_mode) {
         eval_node_locked(&s_model.nodes[node_id - 1U], now_ms);
+        eval_net_and_buzzer_locked(now_ms);
+        s_model.revision++;
+    }
+    unlock_model();
+}
+
+void hmi_model_apply_relay(uint8_t node_id, hmi_relay_mode_t mode,
+                           bool actual_on, bool tripped, bool auto_cut,
+                           uint16_t on_min, uint16_t off_min, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT) return;
+    hmi_relay_t clean = {
+        .mode      = mode,
+        .actual_on = actual_on,
+        .tripped   = tripped,
+        .auto_cut  = auto_cut,
+        .on_min    = on_min,
+        .off_min   = off_min,
+    };
+    hmi_relay_clamp(&clean);
+
+    lock_model();
+    hmi_model_t *target = s_model.demo_mode ? &s_real_backup : &s_model;
+    const bool prev_trip = target->nodes[node_id - 1U].relay.tripped;
+    target->nodes[node_id - 1U].relay = clean;
+    target->net.gw_seen = true;
+    target->net.last_gw_rx_ms = now_ms;
+    if (!s_model.demo_mode) {
+        if (clean.tripped && !prev_trip) {
+            char msg[44];
+            snprintf(msg, sizeof(msg), "N%02u: Đèn tự ngắt quá tải!", (unsigned)node_id);
+            alarm_log_push_locked(HMI_LOG_SEV_ALARM, node_id, msg);
+        }
         eval_net_and_buzzer_locked(now_ms);
         s_model.revision++;
     }
@@ -843,6 +898,37 @@ void hmi_model_set_local_limits(uint8_t node_id, const hmi_node_limits_t *lim, u
     unlock_model();
 }
 
+void hmi_model_set_local_relay(uint8_t node_id, const hmi_relay_t *r, uint32_t now_ms)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT || r == NULL) return;
+    hmi_relay_t clean = *r;
+    hmi_relay_clamp(&clean);
+
+    lock_model();
+    hmi_relay_t *dst = &s_model.nodes[node_id - 1U].relay;
+    dst->mode     = clean.mode;
+    dst->auto_cut = clean.auto_cut;
+    dst->on_min   = clean.on_min;
+    dst->off_min  = clean.off_min;
+    dst->tripped  = false;
+    if (clean.mode == HMI_RELAY_OFF) {
+        dst->actual_on = false;
+    } else if (clean.mode == HMI_RELAY_ON) {
+        dst->actual_on = true;
+    } else if (s_model.demo_mode) {
+        dst->actual_on = true;
+    }
+    if (s_model.demo_mode) {
+        strlcpy(s_model.last_ack.cmd, "RLYSET", sizeof(s_model.last_ack.cmd));
+        s_model.last_ack.id = node_id;
+        s_model.last_ack.err = 0U;
+        s_model.last_ack.rx_ms = now_ms;
+        s_model.last_ack.counter++;
+    }
+    s_model.revision++;
+    unlock_model();
+}
+
 void hmi_model_set_local_net(hmi_net_mode_t mode, bool mqtt_en, bool gw_bz,
                              hmi_net_action_t action, uint32_t now_ms)
 {
@@ -1023,6 +1109,11 @@ void hmi_model_set_demo_mode(bool enable, uint32_t now_ms)
         strlcpy(s_model.net.ssid, "Nha_WiFi", sizeof(s_model.net.ssid));
         strlcpy(s_model.net.ip, "192.168.1.45", sizeof(s_model.net.ip));
         strlcpy(s_model.net.operator_name, "Viettel", sizeof(s_model.net.operator_name));
+        /* Demo trang thai Relay: N1/N2 bat theo lich, N3 tu ngat qua tai, N4 tat */
+        s_model.nodes[0].relay.mode = HMI_RELAY_AUTO; s_model.nodes[0].relay.actual_on = true;  s_model.nodes[0].relay.tripped = false;
+        s_model.nodes[1].relay.mode = HMI_RELAY_AUTO; s_model.nodes[1].relay.actual_on = true;  s_model.nodes[1].relay.tripped = false;
+        s_model.nodes[2].relay.mode = HMI_RELAY_AUTO; s_model.nodes[2].relay.actual_on = false; s_model.nodes[2].relay.tripped = true;
+        s_model.nodes[3].relay.mode = HMI_RELAY_OFF;  s_model.nodes[3].relay.actual_on = false; s_model.nodes[3].relay.tripped = false;
         populate_demo_step_locked(now_ms);
     } else {
         const bool keep_dark = s_model.dark_theme;

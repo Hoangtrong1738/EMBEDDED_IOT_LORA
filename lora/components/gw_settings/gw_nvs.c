@@ -48,6 +48,7 @@ void gw_nvs_defaults(gw_nvs_config_t *cfg)
     memset(cfg, 0, sizeof(*cfg));
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
         gw_limits_defaults(&cfg->limits[i]);
+        gw_relay_defaults((uint8_t)(i + 1U), &cfg->relay[i]);
     }
     gw_env_limits_defaults(&cfg->gw_env_lim);
     cfg->net_mode = GW_NET_MODE_AUTO;
@@ -100,6 +101,15 @@ esp_err_t gw_nvs_load(gw_nvs_config_t *cfg)
             cfg->limits[i] = saved;
         }
         cfg->limits[i].buzzer = cfg->gw_buzzer_en ? 1U : 0U;
+
+        char rkey[16];
+        snprintf(rkey, sizeof(rkey), "rel_%u", (unsigned)(i + 1U));
+        gw_relay_cfg_t saved_rel;
+        size_t rsz = sizeof(saved_rel);
+        if (nvs_get_blob(h, rkey, &saved_rel, &rsz) == ESP_OK && rsz == sizeof(saved_rel)) {
+            gw_relay_clamp(&saved_rel);
+            cfg->relay[i] = saved_rel;
+        }
     }
 
     {
@@ -137,6 +147,24 @@ esp_err_t gw_nvs_save_limits(uint8_t node_id, const gw_limits_t *lim)
     if (err == ESP_OK) {
         err = nvs_commit(h);
     }
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t gw_nvs_save_relay(uint8_t node_id, const gw_relay_cfg_t *relay_cfg)
+{
+    if (node_id < 1U || node_id > GW_NODE_COUNT || relay_cfg == NULL) return ESP_ERR_INVALID_ARG;
+    gw_relay_cfg_t clean = *relay_cfg;
+    gw_relay_clamp(&clean);
+
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(GW_NVS_NS, NVS_READWRITE, &h);
+    if (err != ESP_OK) return err;
+
+    char key[16];
+    snprintf(key, sizeof(key), "rel_%u", (unsigned)node_id);
+    err = nvs_set_blob(h, key, &clean, sizeof(clean));
+    if (err == ESP_OK) err = nvs_commit(h);
     nvs_close(h);
     return err;
 }

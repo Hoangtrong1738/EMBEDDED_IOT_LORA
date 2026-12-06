@@ -162,6 +162,22 @@ esp_err_t hmi_proto_send_set(uint8_t node_id, const hmi_node_limits_t *lim)
     return send_line_raw(buf);
 }
 
+esp_err_t hmi_proto_send_rlyset(uint8_t node_id, const hmi_relay_t *relay)
+{
+    if (node_id < 1U || node_id > HMI_NODE_COUNT || relay == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    hmi_relay_t c = *relay;
+    hmi_relay_clamp(&c);
+    char buf[96];
+    snprintf(buf, sizeof(buf), "RLYSET,%u,%u,%u,%u,%u",
+             (unsigned)node_id, (unsigned)c.mode,
+             c.auto_cut ? 1U : 0U,
+             (unsigned)c.on_min, (unsigned)c.off_min);
+    ESP_LOGI(TAG, "HMI TX: %s", buf);
+    return send_line_raw(buf);
+}
+
 esp_err_t hmi_proto_send_gwset(const hmi_gw_limits_t *lim)
 {
     if (lim == NULL) return ESP_ERR_INVALID_ARG;
@@ -283,6 +299,24 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
                      (unsigned)lim.en_mask, (unsigned)lim.buzzer_node, (unsigned)lim.buzzer_gw);
         }
         hmi_model_apply_lim(id, &lim, t_ms);
+        return true;
+    }
+
+    /* RLY,<id>,<mode>,<actual_on>,<tripped>,<auto_cut>,<on_min>,<off_min> */
+    if (strcmp(f[0], "RLY") == 0 && n >= 8) {
+        const uint8_t id = (uint8_t)strtoul(f[1], NULL, 10);
+        const hmi_relay_mode_t mode = (hmi_relay_mode_t)strtoul(f[2], NULL, 10);
+        const bool act_on   = strtoul(f[3], NULL, 10) != 0UL;
+        const bool tripped  = strtoul(f[4], NULL, 10) != 0UL;
+        const bool auto_cut = strtoul(f[5], NULL, 10) != 0UL;
+        const uint16_t on_m  = (uint16_t)strtoul(f[6], NULL, 10);
+        const uint16_t off_m = (uint16_t)strtoul(f[7], NULL, 10);
+        ESP_LOGI(TAG, "GW RLY N%u: mode=%u on=%u trip=%u cut=%u %02u:%02u->%02u:%02u",
+                 (unsigned)id, (unsigned)mode, act_on ? 1U : 0U, tripped ? 1U : 0U,
+                 auto_cut ? 1U : 0U,
+                 (unsigned)(on_m / 60U), (unsigned)(on_m % 60U),
+                 (unsigned)(off_m / 60U), (unsigned)(off_m % 60U));
+        hmi_model_apply_relay(id, mode, act_on, tripped, auto_cut, on_m, off_m, t_ms);
         return true;
     }
 
@@ -431,18 +465,22 @@ static void hmi_uart_task(void *arg)
             }
         }
 
-        /* Boot SYNC lap moi 2s toi da 5 lan neu chua thay Gateway phan hoi */
-        if (!hmi_model_is_gw_connected() && boot_sync_tries < 5U &&
-            (uint32_t)(t - last_sync_ms) >= 2000U) {
-            (void)hmi_proto_send_sync();
-            last_sync_ms = t;
-            boot_sync_tries++;
+        /* Lien tuc gui SYNC (2s trong 5 lan dau, sau do 3s/lan) khi chua noi Gateway
+         * de tu phuc hoi ngay khi Gateway khoi dong sau hoac cam lai day UART2 */
+        if (!hmi_model_is_gw_connected()) {
+            const uint32_t retry_ms = (boot_sync_tries < 5U) ? 2000U : 3000U;
+            if ((uint32_t)(t - last_sync_ms) >= retry_ms) {
+                (void)hmi_proto_send_sync();
+                last_sync_ms = t;
+                if (boot_sync_tries < 255U) boot_sync_tries++;
+            }
         } else {
-            /* Neu da noi Gateway nhung chua co gio RTC -> tu dong xin lai SYNC moi 3s */
+            boot_sync_tries = 0U;
+            /* Neu da noi Gateway nhung chua co gio -> tu dong xin lai SYNC moi 3s */
             struct tm tm_chk;
-            if (hmi_model_is_gw_connected() && !hmi_model_get_local_time(&tm_chk) &&
+            if (!hmi_model_get_local_time(&tm_chk) &&
                 (uint32_t)(t - last_sync_ms) >= 3000U) {
-                ESP_LOGI(TAG, "RTC not synced yet -> requesting SYNC");
+                ESP_LOGI(TAG, "Time not synced yet -> requesting SYNC");
                 (void)hmi_proto_send_sync();
                 last_sync_ms = t;
             }

@@ -73,12 +73,25 @@ static void update_buzzer(uint8_t status, uint8_t buzzer_node_en)
 #endif
 }
 
-static void set_leds(uint8_t acknowledged, uint8_t status, uint8_t buzzer_node_en)
+static void update_relay(uint8_t relay_state)
+{
+#if NODE_RELAY_ENABLED
+    const uint8_t on = (uint8_t)((relay_state & NODE_RELAY_ST_ON) != 0U);
+    HAL_GPIO_WritePin(NODE_RELAY_PORT, NODE_RELAY_PIN,
+                      on ? NODE_RELAY_ACTIVE_STATE : NODE_RELAY_IDLE_STATE);
+#else
+    (void)relay_state;
+#endif
+}
+
+static void set_leds(uint8_t acknowledged, uint8_t status, uint8_t buzzer_node_en,
+                     uint8_t relay_state)
 {
     HAL_GPIO_WritePin(NODE_LED_LINK_PORT, NODE_LED_LINK_PIN,
                       acknowledged ? NODE_LED_ACTIVE_STATE
                                    : NODE_LED_IDLE_STATE);
     update_buzzer(status, buzzer_node_en);
+    update_relay(relay_state);
 }
 
 static void set_radio_init_fault(uint8_t fault)
@@ -203,11 +216,12 @@ static void create_telemetry_packet(lora_data_pkt_t *packet)
     packet->mA      = sample.current_ma;
     packet->pwr     = sample.power_mw;
     packet->Wh      = sample.energy_wh;
-    packet->temp    = sample.temperature_c;
-    packet->hum     = sample.humidity_percent;
-    packet->status  = sample.status;
-    packet->crc16   = crc16_modbus((const u8 *)packet,
-                                   (u8)(sizeof(*packet) - sizeof(packet->crc16)));
+    packet->temp        = sample.temperature_c;
+    packet->hum         = sample.humidity_percent;
+    packet->status      = sample.status;
+    packet->relay_state = sample.relay_state;
+    packet->crc16       = crc16_modbus((const u8 *)packet,
+                                       (u8)(sizeof(*packet) - sizeof(packet->crc16)));
 }
 
 static void transmit_control(const uint8_t *frame, uint8_t length)
@@ -226,6 +240,8 @@ static void handle_config(const uint8_t *frame, uint8_t length)
     uint8_t changed;
     uint8_t status;
     uint8_t buzzer_node_en;
+    uint8_t relay_state;
+    uint8_t reset_trip;
 
     if (!lora_decode_config(frame, length, &command)) return;
     limits.voltage_limit_v        = command.voltage_limit;
@@ -235,18 +251,22 @@ static void handle_config(const uint8_t *frame, uint8_t length)
     limits.humidity_limit_percent = command.hum_limit;
     limits.period_s               = command.period_s;
     limits.en_mask                = command.en_mask;
-    limits.buzzer_node            = command.buzzer_node;
+    limits.buzzer_node            = (u8)((command.control_flags & NODE_CTRL_BUZZER) ? 1U : 0U);
+    limits.relay_cmd              = (u8)((command.control_flags & NODE_CTRL_RELAY_ON) ? 1U : 0U);
+    limits.relay_auto_cut         = (u8)((command.control_flags & NODE_CTRL_AUTO_CUT) ? 1U : 0U);
+    reset_trip                    = (u8)((command.control_flags & NODE_CTRL_RESET_TRIP) ? 1U : 0U);
 
     (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
-    node_state_apply_limits(&node_state, &limits);
+    node_state_apply_limits(&node_state, &limits, reset_trip);
     changed        = node_state_evaluate(&node_state);
     gateway_connected = 1U;
     status         = node_state.sample.status;
     buzzer_node_en = node_state.limits.buzzer_node;
+    relay_state    = node_state.sample.relay_state;
     (void)xSemaphoreGive(state_mutex);
 
-    /* Cap nhat LED & coi PC14 ngay lap tuc khi nhan lenh cau hinh */
-    set_leds(1U, status, buzzer_node_en);
+    /* Cap nhat LED, coi PC14 & Relay PB12 ngay lap tuc khi nhan lenh cau hinh */
+    set_leds(1U, status, buzzer_node_en, relay_state);
     xTaskNotifyGive(monitor_task_handle);
 
     /* Cho 35ms de Gateway kip thoat lora_send_packet() va chuyen sang RX_CONTINUOUS truoc khi phat 0xC2 */
@@ -441,6 +461,7 @@ static void monitor_task(void *argument)
         uint8_t connected;
         uint16_t period_s;
         uint8_t buzzer_node_en;
+        uint8_t relay_state;
 
         (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(NODE_ALARM_UPDATE_MS));
         const TickType_t now = xTaskGetTickCount();
@@ -451,6 +472,7 @@ static void monitor_task(void *argument)
         connected      = gateway_connected;
         period_s       = node_state.limits.period_s;
         buzzer_node_en = node_state.limits.buzzer_node;
+        relay_state    = node_state.sample.relay_state;
         (void)xSemaphoreGive(state_mutex);
 
         update_system_led((uint8_t)(connected && !radio_fault), now,
@@ -460,6 +482,7 @@ static void monitor_task(void *argument)
                          &last_led_toggle, &active_led_interval,
                          &alarm_led_on);
         update_buzzer(status, buzzer_node_en);
+        update_relay(relay_state);
 
         if (changed) queue_telemetry(TX_REASON_STATE_CHANGE);
         const uint32_t tx_period_ms = (period_s >= 1U)
@@ -478,7 +501,7 @@ static void radio_task(void *argument)
     uint8_t reason;
     uint8_t consecutive_no_ack = 0U;
     (void)argument;
-    set_leds(0U, 0U, 0U);
+    set_leds(0U, 0U, 0U, 0U);
     while (!radio_init()) {
         set_radio_init_fault(1U);
         uart_log("SX127x init failed\r\n");
@@ -505,10 +528,14 @@ static void radio_task(void *argument)
             }
             (void)xSemaphoreTake(state_mutex, portMAX_DELAY);
             gateway_connected = acknowledged;
+            if (acknowledged) {
+                /* Xoa co WDG_RESET sau khi da bao cao thanh cong goi dau tien ve Gateway */
+                node_state_set_wdg_reset(&node_state, 0U);
+            }
             node_state_snapshot(&node_state, &sample);
             buzzer_node_en = node_state.limits.buzzer_node;
             (void)xSemaphoreGive(state_mutex);
-            set_leds(acknowledged, sample.status, buzzer_node_en);
+            set_leds(acknowledged, sample.status, buzzer_node_en, sample.relay_state);
             xTaskNotifyGive(monitor_task_handle);
 #if NODE_UART_LOG_ENABLED
             {
@@ -543,6 +570,10 @@ void node_lora_dio0_isr(void)
 uint8_t node_init(void)
 {
     node_state_init(&node_state);
+    if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != RESET) {
+        node_state_set_wdg_reset(&node_state, 1U);
+    }
+    __HAL_RCC_CLEAR_RESET_FLAGS();
     state_mutex = xSemaphoreCreateMutex();
     tx_queue = xQueueCreate(4U, sizeof(uint8_t));
     if (state_mutex == 0 || tx_queue == 0) return 0U;

@@ -125,3 +125,44 @@ int gw_limit_step(gw_limit_id_t id, int value, int direction)
     if (id == LIM_BUZZER || id == LIM_BUZZER_NODE) return value ? 0 : 1;
     return clamp_val(id, value + (direction >= 0 ? step_values[id] : -step_values[id]));
 }
+
+void gw_relay_defaults(uint8_t node_id, gw_relay_cfg_t *cfg)
+{
+    if (cfg == NULL) return;
+    /* Mac dinh chieu sang cong cong tiet kiem dien:
+     * Node 1 & 3 (tuyen den chinh): 18:00 -> 05:30
+     * Node 2 & 4 (tuyen tiet kiem dem khuya 50%): 18:00 -> 23:00 */
+    cfg->mode     = (uint8_t)GW_RELAY_AUTO;
+    cfg->auto_cut = 1U;
+    cfg->on_min   = 18U * 60U;
+    cfg->off_min  = ((node_id & 1U) == 0U) ? (23U * 60U) : (5U * 60U + 30U);
+}
+
+void gw_relay_clamp(gw_relay_cfg_t *cfg)
+{
+    if (cfg == NULL) return;
+    if (cfg->mode > (uint8_t)GW_RELAY_AUTO) cfg->mode = (uint8_t)GW_RELAY_AUTO;
+    cfg->auto_cut = cfg->auto_cut ? 1U : 0U;
+    if (cfg->on_min >= 1440U)  cfg->on_min  = (uint16_t)(cfg->on_min % 1440U);
+    if (cfg->off_min >= 1440U) cfg->off_min = (uint16_t)(cfg->off_min % 1440U);
+}
+
+void gw_relay_apply_patch(gw_relay_cfg_t *dst, const gw_relay_patch_t *patch)
+{
+    if (dst == NULL || patch == NULL) return;
+    if (patch->has_mode)     dst->mode     = patch->cfg.mode;
+    if (patch->has_auto_cut) dst->auto_cut = patch->cfg.auto_cut ? 1U : 0U;
+    if (patch->has_on_min)   dst->on_min   = patch->cfg.on_min;
+    if (patch->has_off_min)  dst->off_min  = patch->cfg.off_min;
+    gw_relay_clamp(dst);
+}
+
+bool gw_relay_eval_schedule(const gw_relay_cfg_t *cfg, uint16_t now_min)
+{
+    if (cfg == NULL || cfg->on_min == cfg->off_min) return false;
+    if (cfg->on_min < cfg->off_min) {
+        return (now_min >= cfg->on_min) && (now_min < cfg->off_min);
+    }
+    /* Khung gio qua nua dem (vd 18:00 -> 05:30) */
+    return (now_min >= cfg->on_min) || (now_min < cfg->off_min);
+}

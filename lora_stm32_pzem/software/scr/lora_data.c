@@ -7,7 +7,7 @@
 
 #include "lora_data.h"
 
-_Static_assert(sizeof(lora_data_pkt_t) == 25U, "telemetry wire size");
+_Static_assert(sizeof(lora_data_pkt_t) == 26U, "telemetry wire size");
 _Static_assert(sizeof(ack_t) == 4U, "telemetry ACK wire size");
 _Static_assert(sizeof(node_config_cmd_t) == NODE_CONFIG_FRAME_SIZE,
                "config wire size");
@@ -77,7 +77,7 @@ u8 lora_decode_config(const u8 *frame, u8 length, node_config_cmd_t *config)
     config->hum_limit        = read_u16_le(&frame[17]);
     config->period_s         = read_u16_le(&frame[19]);
     config->en_mask          = (u8)(frame[21] & NODE_EN_ALL);
-    config->buzzer_node      = frame[22] ? 1U : 0U;
+    config->control_flags    = frame[22];
     config->crc16            = read_u16_le(&frame[23]);
     return 1U;
 }

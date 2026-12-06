@@ -22,4 +22,20 @@
 #define NODE_BUZZER_ACTIVE_STATE  GPIO_PIN_SET
 #define NODE_BUZZER_IDLE_STATE    GPIO_PIN_RESET
 
+/* Relay dong/cat tai (den chieu sang cong cong) tren PB12 (chan trong, chiu ap 5V).
+ * Dat NODE_RELAY_ACTIVE_LOW = 1 neu dung module relay kich muc THAP (opto-isolated).
+ * Dat NODE_RELAY_ACTIVE_LOW = 0 neu kich qua transistor NPN / module kich muc CAO. */
+#define NODE_RELAY_ENABLED        1
+#define NODE_RELAY_PORT           GPIOB
+#define NODE_RELAY_PIN            GPIO_PIN_12
+#define NODE_RELAY_ACTIVE_LOW     0
+
+#if NODE_RELAY_ACTIVE_LOW
+#define NODE_RELAY_ACTIVE_STATE   GPIO_PIN_RESET
+#define NODE_RELAY_IDLE_STATE     GPIO_PIN_SET
+#else
+#define NODE_RELAY_ACTIVE_STATE   GPIO_PIN_SET
+#define NODE_RELAY_IDLE_STATE     GPIO_PIN_RESET
+#endif
+
 #endif

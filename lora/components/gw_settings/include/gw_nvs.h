@@ -22,6 +22,7 @@ typedef struct {
 
 typedef struct {
     gw_limits_t     limits[GW_NODE_COUNT];
+    gw_relay_cfg_t  relay[GW_NODE_COUNT];
     gw_env_limits_t gw_env_lim;
     gw_net_mode_t   net_mode;
     bool            mqtt_en;
@@ -37,6 +38,7 @@ esp_err_t gw_nvs_init(void);
 void gw_nvs_defaults(gw_nvs_config_t *cfg);
 esp_err_t gw_nvs_load(gw_nvs_config_t *cfg);
 esp_err_t gw_nvs_save_limits(uint8_t node_id, const gw_limits_t *lim);
+esp_err_t gw_nvs_save_relay(uint8_t node_id, const gw_relay_cfg_t *relay_cfg);
 esp_err_t gw_nvs_save_gw_env_limits(const gw_env_limits_t *lim);
 esp_err_t gw_nvs_save_net(gw_net_mode_t mode, bool mqtt_en, bool gw_buzzer_en);
 esp_err_t gw_nvs_save_wifi(const char *ssid, const char *pass);
