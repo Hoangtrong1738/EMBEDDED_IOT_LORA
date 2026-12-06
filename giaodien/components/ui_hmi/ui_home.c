@@ -3473,18 +3473,19 @@ static void net_set_build(void)
     lv_obj_center(s_net_pill_lbl);
 
     /* Status summary card */
-    s_net_info_card = make_panel(s_net_set, 4, 34, 312, 40, 6);
+    s_net_info_card = make_panel(s_net_set, 4, 33, 312, 54, 6);
     s_net_info_line1 = lv_label_create(s_net_info_card);
-    lv_obj_set_pos(s_net_info_line1, 8, 2);
+    lv_obj_set_pos(s_net_info_line1, 8, 4);
     lv_obj_set_width(s_net_info_line1, 296);
+    lv_label_set_long_mode(s_net_info_line1, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_net_info_line1, &ui_font_vn_14, LV_PART_MAIN);
     s_net_info_line2 = lv_label_create(s_net_info_card);
-    lv_obj_set_pos(s_net_info_line2, 8, 20);
+    lv_obj_set_pos(s_net_info_line2, 8, 30);
     lv_obj_set_width(s_net_info_line2, 194);
     lv_label_set_long_mode(s_net_info_line2, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_net_info_line2, &ui_font_vn_12, LV_PART_MAIN);
 
-    make_clock_pill(&s_net_clk, s_net_info_card, 208, 18, 96, 19);
+    make_clock_pill(&s_net_clk, s_net_info_card, 206, 26, 98, 21);
 
     /* Mode selector */
     const char *mode_names[4] = {"WIFI", "4G", "TỰ ĐỘNG", "TẮT"};
@@ -3492,33 +3493,33 @@ static void net_set_build(void)
                                      HMI_NET_MODE_AUTO, HMI_NET_MODE_OFF};
     for (uint32_t i = 0; i < 4; ++i) {
         s_net_mode_btns[i] = make_btn(s_net_set, mode_names[i],
-                                      4 + (int32_t)i * 79, 76, 75, 30, &ui_font_vn_14);
+                                      4 + (int32_t)i * 79, 91, 75, 27, &ui_font_vn_14);
         lv_obj_add_event_cb(s_net_mode_btns[i], net_mode_cb, LV_EVENT_CLICKED,
                             (void *)(intptr_t)modes[i]);
     }
 
-    s_net_wifi_btn = make_btn(s_net_set, "NHẬP WIFI", 4, 111, 154, 31, &ui_font_vn_14);
+    s_net_wifi_btn = make_btn(s_net_set, "NHẬP WIFI", 4, 121, 154, 27, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_wifi_btn, open_wifi_panel_cb, LV_EVENT_CLICKED, NULL);
-    s_net_reconn_btn = make_btn(s_net_set, "KẾT NỐI LẠI", 162, 111, 154, 31, &ui_font_vn_14);
+    s_net_reconn_btn = make_btn(s_net_set, "KẾT NỐI LẠI", 162, 121, 154, 27, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_reconn_btn, reconnect_cb, LV_EVENT_CLICKED, NULL);
 
-    s_net_mqtt_btn = make_btn(s_net_set, "MQTT: BẬT", 4, 147, 102, 30, &ui_font_vn_14);
+    s_net_mqtt_btn = make_btn(s_net_set, "MQTT: BẬT", 4, 151, 102, 27, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_mqtt_btn, mqtt_cb, LV_EVENT_CLICKED, NULL);
-    s_net_mute_btn = make_btn(s_net_set, "CÒI: BẬT", 109, 147, 102, 30, &ui_font_vn_14);
+    s_net_mute_btn = make_btn(s_net_set, "CÒI: BẬT", 109, 151, 102, 27, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_mute_btn, mute_cb, LV_EVENT_CLICKED, NULL);
-    s_net_demo_btn = make_btn(s_net_set, "DEMO: TẮT", 214, 147, 102, 30, &ui_font_vn_14);
+    s_net_demo_btn = make_btn(s_net_set, "DEMO: TẮT", 214, 151, 102, 27, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_demo_btn, demo_cb, LV_EVENT_CLICKED, NULL);
 
     /* Brightness slider (10%-100%) & Touch Calibration card */
-    s_net_bl_card = make_panel(s_net_set, 4, 184, 312, 50, 6);
+    s_net_bl_card = make_panel(s_net_set, 4, 182, 312, 54, 6);
     s_net_bl_title = lv_label_create(s_net_bl_card);
     lv_label_set_text(s_net_bl_title, "SÁNG");
-    lv_obj_set_pos(s_net_bl_title, 6, 16);
+    lv_obj_set_pos(s_net_bl_title, 6, 18);
     lv_obj_set_style_text_font(s_net_bl_title, &ui_font_vn_14, LV_PART_MAIN);
 
     s_net_bl_slider = lv_slider_create(s_net_bl_card);
     lv_slider_set_range(s_net_bl_slider, 10, 100);
-    lv_obj_set_pos(s_net_bl_slider, 52, 19);
+    lv_obj_set_pos(s_net_bl_slider, 52, 21);
     lv_obj_set_size(s_net_bl_slider, 96, 12);
     lv_obj_set_ext_click_area(s_net_bl_slider, 10);
     lv_obj_add_event_cb(s_net_bl_slider, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -3526,12 +3527,12 @@ static void net_set_build(void)
 
     s_net_bl_val_lbl = lv_label_create(s_net_bl_card);
     lv_label_set_text(s_net_bl_val_lbl, "100%");
-    lv_obj_set_pos(s_net_bl_val_lbl, 163, 17);
+    lv_obj_set_pos(s_net_bl_val_lbl, 163, 19);
     lv_obj_set_width(s_net_bl_val_lbl, 38);
     lv_obj_set_style_text_align(s_net_bl_val_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_set_style_text_font(s_net_bl_val_lbl, &lv_font_montserrat_14, LV_PART_MAIN);
 
-    s_net_cal_btn = make_btn(s_net_bl_card, "CẢM ỨNG", 204, 10, 102, 30, &ui_font_vn_14);
+    s_net_cal_btn = make_btn(s_net_bl_card, "CẢM ỨNG", 204, 12, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_cal_btn, open_touch_cal_cb, LV_EVENT_CLICKED, NULL);
 
     /* Fullscreen 4-Corner Touch Calibration Overlay on top layer (works over any screen) */
