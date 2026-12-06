@@ -44,40 +44,40 @@ static void init_palettes(void)
     s_light.node_acc[2] = lv_color_hex(0x7E22CE);
     s_light.node_acc[3] = lv_color_hex(0xC2410C);
 
-    /* Phuong an 1: SCADA Midnight Slate - High Contrast toi uu cho ILI9341 TN RGB565 */
+    /* Phuong an 2: Midnight AMOLED - Den sau cuc toi cho ILI9341 RGB565 */
     s_dark.is_dark      = true;
     s_dark.bg           = lv_color_hex(0x000000);
-    s_dark.topbar       = lv_color_hex(0x0A1B30);
-    s_dark.card         = lv_color_hex(0x0F2640);
-    s_dark.card2        = lv_color_hex(0x17385C);
-    s_dark.border       = lv_color_hex(0x5EC2F2);
-    s_dark.divider      = lv_color_hex(0x4A8CC7);
-    s_dark.text         = lv_color_hex(0xFFFFFF);
-    s_dark.sub          = lv_color_hex(0xF0F6FC);
-    s_dark.muted        = lv_color_hex(0xDCEBFF);
-    s_dark.btn_bg       = lv_color_hex(0x1C4470);
-    s_dark.btn_border   = lv_color_hex(0x66C2FF);
-    s_dark.primary      = lv_color_hex(0x0095FF);
-    s_dark.primary_txt  = lv_color_hex(0xFFFFFF);
-    s_dark.green        = lv_color_hex(0x00E676);
-    s_dark.green_bg     = lv_color_hex(0x0A4528);
-    s_dark.amber        = lv_color_hex(0xFFD000);
-    s_dark.amber_bg     = lv_color_hex(0x4D3800);
-    s_dark.red          = lv_color_hex(0xFF3355);
-    s_dark.red_bg       = lv_color_hex(0x520C1A);
-    s_dark.purple       = lv_color_hex(0xEC66FF);
-    s_dark.purple_bg    = lv_color_hex(0x450D54);
-    s_dark.track        = lv_color_hex(0x274C77);
-    s_dark.val_v        = lv_color_hex(0x4DD4FF);
-    s_dark.val_a        = lv_color_hex(0x00FF88);
-    s_dark.val_w        = lv_color_hex(0xFFE033);
-    s_dark.val_kwh      = lv_color_hex(0x40FFFF);
-    s_dark.val_t        = lv_color_hex(0xFFA526);
-    s_dark.val_h        = lv_color_hex(0xE58FFF);
-    s_dark.node_acc[0]  = lv_color_hex(0x38C6FF);
-    s_dark.node_acc[1]  = lv_color_hex(0x00E676);
-    s_dark.node_acc[2]  = lv_color_hex(0xD966FF);
-    s_dark.node_acc[3]  = lv_color_hex(0xFFA526);
+    s_dark.topbar       = lv_color_hex(0x060910);
+    s_dark.card         = lv_color_hex(0x090D16);
+    s_dark.card2        = lv_color_hex(0x0E1420);
+    s_dark.border       = lv_color_hex(0x202B3D);
+    s_dark.divider      = lv_color_hex(0x182232);
+    s_dark.text         = lv_color_hex(0xF1F5F9);
+    s_dark.sub          = lv_color_hex(0x94A3B8);
+    s_dark.muted        = lv_color_hex(0x64748B);
+    s_dark.btn_bg       = lv_color_hex(0x111827);
+    s_dark.btn_border   = lv_color_hex(0x2E3C52);
+    s_dark.primary      = lv_color_hex(0x38BDF8);
+    s_dark.primary_txt  = lv_color_hex(0x06101B);
+    s_dark.green        = lv_color_hex(0x22C55E);
+    s_dark.green_bg     = lv_color_hex(0x062115);
+    s_dark.amber        = lv_color_hex(0xF59E0B);
+    s_dark.amber_bg     = lv_color_hex(0x261804);
+    s_dark.red          = lv_color_hex(0xEF4444);
+    s_dark.red_bg       = lv_color_hex(0x2B0810);
+    s_dark.purple       = lv_color_hex(0xC084FC);
+    s_dark.purple_bg    = lv_color_hex(0x200C30);
+    s_dark.track        = lv_color_hex(0x141D2B);
+    s_dark.val_v        = lv_color_hex(0x38BDF8);
+    s_dark.val_a        = lv_color_hex(0x34D399);
+    s_dark.val_w        = lv_color_hex(0xFACC15);
+    s_dark.val_kwh      = lv_color_hex(0x22D3EE);
+    s_dark.val_t        = lv_color_hex(0xFB923C);
+    s_dark.val_h        = lv_color_hex(0xC084FC);
+    s_dark.node_acc[0]  = lv_color_hex(0x38BDF8);
+    s_dark.node_acc[1]  = lv_color_hex(0x22C55E);
+    s_dark.node_acc[2]  = lv_color_hex(0xC084FC);
+    s_dark.node_acc[3]  = lv_color_hex(0xFB923C);
 }
 
 const ui_palette_t *ui_theme_palette(bool dark)

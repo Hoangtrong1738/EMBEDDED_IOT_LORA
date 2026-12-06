@@ -29,10 +29,23 @@ static lv_obj_t *s_gw_set;
 static lv_obj_t *s_alarm_log;
 static lv_obj_t *s_energy;
 
+/* ---- Shared Lively Clock Pill (used on Home, Detail, GW Info, Node P2, Net Set) ---- */
+typedef struct {
+    lv_obj_t *pill;
+    lv_obj_t *h;
+    lv_obj_t *col;
+    lv_obj_t *m;
+    lv_obj_t *s;
+} ui_clock_pill_t;
+
 /* ---- Trang chu (2x2 Node grid x 4 thong so V / A / W / C) ---- */
 static lv_obj_t *s_home_top;
 static lv_obj_t *s_home_net_dot;
+static lv_obj_t *s_home_wifi_ico;
+static lv_obj_t *s_home_mq_pill;
+static lv_obj_t *s_home_mq_lbl;
 static lv_obj_t *s_home_status;
+static ui_clock_pill_t s_home_clk;
 static lv_obj_t *s_home_theme_btn;
 static lv_obj_t *s_home_theme_lbl;
 
@@ -40,8 +53,10 @@ static lv_obj_t *s_home_cards[HMI_NODE_COUNT];
 static lv_obj_t *s_home_strips[HMI_NODE_COUNT];
 static lv_obj_t *s_home_badges[HMI_NODE_COUNT];
 static lv_obj_t *s_home_badge_lbls[HMI_NODE_COUNT];
-static lv_obj_t *s_home_lamp_dots[HMI_NODE_COUNT];
-static lv_obj_t *s_home_rssi[HMI_NODE_COUNT];
+static lv_obj_t *s_home_lamp_box[HMI_NODE_COUNT];
+static lv_obj_t *s_home_lamp_bulbs[HMI_NODE_COUNT];
+static lv_obj_t *s_home_lamp_bases[HMI_NODE_COUNT];
+static lv_obj_t *s_home_lamp_rays[HMI_NODE_COUNT][3];
 static lv_obj_t *s_home_st_dots[HMI_NODE_COUNT];
 static lv_obj_t *s_home_st_pills[HMI_NODE_COUNT];
 static lv_obj_t *s_home_st_lbls[HMI_NODE_COUNT];
@@ -71,6 +86,7 @@ static lv_obj_t *s_gw_values[6];
 static lv_obj_t *s_gw_tracks[2];
 static lv_obj_t *s_gw_fills[2];
 static lv_obj_t *s_gw_diag;
+static ui_clock_pill_t s_gw_clk;
 static lv_obj_t *s_gw_alert_box;
 static lv_obj_t *s_gw_alert_lbl;
 
@@ -161,6 +177,7 @@ static lv_obj_t *s_detail_values[6];
 static lv_obj_t *s_detail_tracks[6];
 static lv_obj_t *s_detail_fills[6];
 static lv_obj_t *s_detail_diag;
+static ui_clock_pill_t s_detail_clk;
 static lv_obj_t *s_detail_lamp_pill;
 static lv_obj_t *s_detail_lamp_dot;
 static lv_obj_t *s_detail_lamp_lbl;
@@ -187,6 +204,7 @@ static lv_obj_t *s_bz_node_lbl;
 static lv_obj_t *s_bz_gw_btn;
 static lv_obj_t *s_bz_gw_lbl;
 static lv_obj_t *s_rly_title;
+static ui_clock_pill_t s_rly_clk;
 static lv_obj_t *s_rly_st_pill;
 static lv_obj_t *s_rly_st_lbl;
 static lv_obj_t *s_rly_mode_btns[3];
@@ -213,6 +231,7 @@ static lv_obj_t *s_net_pill_lbl;
 static lv_obj_t *s_net_info_card;
 static lv_obj_t *s_net_info_line1;
 static lv_obj_t *s_net_info_line2;
+static ui_clock_pill_t s_net_clk;
 static lv_obj_t *s_net_mode_btns[4];
 static lv_obj_t *s_net_wifi_btn;
 static lv_obj_t *s_net_reconn_btn;
@@ -353,6 +372,77 @@ static lv_obj_t *make_panel(lv_obj_t *parent, int32_t x, int32_t y, int32_t w, i
     return obj;
 }
 
+static void make_clock_pill(ui_clock_pill_t *cp, lv_obj_t *parent, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    const int32_t ty = (h >= 20) ? 2 : 1;
+    const int32_t lx = (w > 84) ? ((w - 74) / 2) : 5;
+    cp->pill = make_panel(parent, x, y, w, h, 5);
+    lv_obj_set_clickable(cp->pill, false);
+
+    cp->h = lv_label_create(cp->pill);
+    lv_obj_set_pos(cp->h, lx, ty);
+    lv_obj_set_width(cp->h, 20);
+    lv_obj_set_style_text_align(cp->h, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cp->h, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_clickable(cp->h, false);
+
+    cp->col = lv_label_create(cp->pill);
+    lv_label_set_text(cp->col, ":");
+    lv_obj_set_pos(cp->col, lx + 20, ty - 1);
+    lv_obj_set_width(cp->col, 6);
+    lv_obj_set_style_text_align(cp->col, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cp->col, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_clickable(cp->col, false);
+
+    cp->m = lv_label_create(cp->pill);
+    lv_obj_set_pos(cp->m, lx + 26, ty);
+    lv_obj_set_width(cp->m, 20);
+    lv_obj_set_style_text_align(cp->m, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cp->m, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_clickable(cp->m, false);
+
+    cp->s = lv_label_create(cp->pill);
+    lv_obj_set_pos(cp->s, lx + 48, ty + 1);
+    lv_obj_set_width(cp->s, 26);
+    lv_obj_set_style_text_align(cp->s, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_set_style_text_font(cp->s, &lv_font_montserrat_12, LV_PART_MAIN);
+    lv_obj_set_clickable(cp->s, false);
+
+    lv_obj_set_hidden(cp->pill, true);
+}
+
+static void fmt_wday_date(const struct tm *now_tm, char *buf, size_t len)
+{
+    static const char *const s_wdays[7] = {"CN", "T2", "T3", "T4", "T5", "T6", "T7"};
+    const char *wd = (now_tm->tm_wday >= 0 && now_tm->tm_wday < 7) ? s_wdays[now_tm->tm_wday] : "";
+    snprintf(buf, len, "%s %02d/%02d", wd, now_tm->tm_mday, now_tm->tm_mon + 1);
+}
+
+static void update_clock_pill(const ui_clock_pill_t *cp, const ui_palette_t *p, lv_color_t bd,
+                              const struct tm *now_tm, bool has_time)
+{
+    if (cp->pill == NULL) return;
+    if (!has_time) {
+        lv_obj_set_hidden(cp->pill, true);
+        return;
+    }
+    style_box(cp->pill, p->card2, bd, 1, 5);
+    set_txt_c(cp->h, p->text);
+    set_txt_c(cp->col, bd);
+    set_txt_c(cp->m, p->text);
+    set_txt_c(cp->s, bd);
+
+    char b_h[4], b_m[4], b_s[6];
+    snprintf(b_h, sizeof(b_h), "%02d", now_tm->tm_hour);
+    snprintf(b_m, sizeof(b_m), "%02d", now_tm->tm_min);
+    snprintf(b_s, sizeof(b_s), ":%02d", now_tm->tm_sec);
+    lv_label_set_text(cp->h, b_h);
+    lv_label_set_text(cp->m, b_m);
+    lv_label_set_text(cp->s, b_s);
+    lv_obj_set_style_text_opa(cp->col, (now_tm->tm_sec & 1) ? LV_OPA_30 : LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_hidden(cp->pill, false);
+}
+
 static void style_outline_btn(lv_obj_t *btn, lv_color_t bg, lv_color_t bd, lv_color_t txt_c)
 {
     style_box(btn, bg, bd, 2, 5);
@@ -408,7 +498,7 @@ static void apply_theme(bool force)
     style_box(s_home_top, p->topbar, p->border, 0, 0);
     lv_obj_set_style_border_side(s_home_top, LV_BORDER_SIDE_BOTTOM, LV_PART_MAIN);
     lv_obj_set_style_border_width(s_home_top, 2, LV_PART_MAIN);
-    set_txt_c(s_home_status, p->text);
+    set_txt_c(s_home_status, p->sub);
     style_outline_btn(s_home_theme_btn, p->btn_bg, p->btn_border, p->text);
     lv_label_set_text(s_home_theme_lbl, model.dark_theme ? "SÁNG" : "TỐI");
 
@@ -435,7 +525,7 @@ static void apply_theme(bool force)
         set_txt_c(s_detail_lims[i], p->muted);
         style_box(s_detail_tracks[i], p->track, p->track, 0, 2);
     }
-    set_txt_c(s_detail_diag, p->text);
+    set_txt_c(s_detail_diag, p->sub);
 
     /* Node settings chrome (2 pages: Nguong & Coi / Den & Hen gio) */
     style_box(s_node_top, p->topbar, p->border, 0, 0);
@@ -501,7 +591,7 @@ static void apply_theme(bool force)
     for (uint32_t i = 0; i < 2; ++i) {
         style_box(s_gw_tracks[i], p->track, p->track, 0, 2);
     }
-    set_txt_c(s_gw_diag, p->text);
+    set_txt_c(s_gw_diag, p->sub);
 
     /* Gateway threshold settings chrome */
     style_box(s_gw_set_top, p->topbar, p->border, 0, 0);
@@ -1746,6 +1836,23 @@ static void node_state_pill_colors(const ui_palette_t *p, hmi_node_state_t st,
     }
 }
 
+static void home_update_clock_widgets(const hmi_model_t *m, const ui_palette_t *p,
+                                    const struct tm *now_tm, bool has_time)
+{
+    char date_txt[32];
+    if (has_time) {
+        fmt_wday_date(now_tm, date_txt, sizeof(date_txt));
+        set_txt_c(s_home_status, (m->net.state == HMI_NET_GW_LOST) ? p->red : p->sub);
+    } else {
+        snprintf(date_txt, sizeof(date_txt),
+                 (m->net.state == HMI_NET_GW_LOST) ? "MẤT GATEWAY" : "Chờ đồng bộ");
+        set_txt_c(s_home_status, (m->net.state == HMI_NET_GW_LOST) ? p->red : p->sub);
+    }
+    lv_label_set_text(s_home_status, date_txt);
+    const lv_color_t clk_bd = (m->net.state == HMI_NET_GW_LOST) ? p->red : p->primary;
+    update_clock_pill(&s_home_clk, p, clk_bd, now_tm, has_time);
+}
+
 static void home_refresh(void)
 {
     hmi_model_t model;
@@ -1758,37 +1865,33 @@ static void home_refresh(void)
     else if (model.net.state == HMI_NET_GW_LOST) dot_c = p->red;
     style_box(s_home_net_dot, dot_c, dot_c, 0, 5);
 
-    char top_txt[64];
+    const bool wifi_ok = (model.net.state == HMI_NET_WIFI_OK);
+    lv_obj_set_hidden(s_home_wifi_ico, !wifi_ok);
+    set_txt_c(s_home_wifi_ico, p->green);
+
+    lv_obj_set_pos(s_home_mq_pill, wifi_ok ? 41 : 21, 4);
+    lv_obj_set_size(s_home_mq_pill, wifi_ok ? 28 : 48, 17);
+
+    const char *mq_txt = wifi_ok ? "MQ" :
+        (model.net.state == HMI_NET_4G_OK)         ? (model.net.mqtt_ok ? "4G\xE2\x80\xA2MQ" : "4G") :
+        (model.net.state == HMI_NET_OFFLINE_LOCAL) ? "Nội bộ" :
+        (model.net.state == HMI_NET_GW_LOST)       ? "MẤT GW" :
+        (model.net.state == HMI_NET_MQTT_ERR)      ? "Lỗi MQ" :
+                                                     "Đang nối";
+    const bool mq_ok = (model.net.state != HMI_NET_GW_LOST && model.net.mqtt_ok);
+    const lv_color_t mq_bg = (model.net.state == HMI_NET_GW_LOST) ? p->red_bg :
+                             mq_ok ? p->green_bg : p->amber_bg;
+    const lv_color_t mq_bd = (model.net.state == HMI_NET_GW_LOST) ? p->red :
+                             mq_ok ? p->green : p->amber;
+    const lv_color_t mq_fg = (model.net.state == HMI_NET_GW_LOST) ? p->red :
+                             mq_ok ? p->green : p->amber;
+    style_box(s_home_mq_pill, mq_bg, mq_bd, 1, 5);
+    lv_label_set_text(s_home_mq_lbl, mq_txt);
+    set_txt_c(s_home_mq_lbl, mq_fg);
+
     struct tm now_tm = {0};
     const bool has_time = hmi_model_get_local_time(&now_tm);
-    if (model.net.state == HMI_NET_GW_LOST) {
-        if (has_time) {
-            snprintf(top_txt, sizeof(top_txt), "MẤT GW \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                     now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                     now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
-        } else {
-            snprintf(top_txt, sizeof(top_txt), "MẤT GATEWAY");
-        }
-        set_txt_c(s_home_status, p->red);
-    } else if (has_time) {
-        const char *net_tag =
-            (model.net.state == HMI_NET_WIFI_OK) ? (model.net.mqtt_ok ? "Wi-Fi\xE2\x80\xA2MQ" : "Wi-Fi") :
-            (model.net.state == HMI_NET_4G_OK)   ? (model.net.mqtt_ok ? "4G\xE2\x80\xA2MQ" : "4G") :
-            (model.net.state == HMI_NET_OFFLINE_LOCAL) ? "Nội bộ" :
-            (model.net.state == HMI_NET_MQTT_ERR)      ? "Lỗi MQ" :
-                                                         "Đang nối";
-        snprintf(top_txt, sizeof(top_txt), "%s \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                 net_tag,
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
-        set_txt_c(s_home_status, p->text);
-    } else {
-        snprintf(top_txt, sizeof(top_txt), "%s \xE2\x80\xA2 MQTT %s",
-                 hmi_net_state_label(model.net.state),
-                 model.net.mqtt_ok ? "OK" : "--");
-        set_txt_c(s_home_status, p->text);
-    }
-    lv_label_set_text(s_home_status, top_txt);
+    home_update_clock_widgets(&model, p, &now_tm, has_time);
 
     uint32_t online_cnt = 0U;
     uint32_t alarm_cnt = 0U;
@@ -1819,22 +1922,25 @@ static void home_refresh(void)
         style_box(s_home_badges[i], acc, acc, 0, 4);
         set_txt_c(s_home_badge_lbls[i], model.dark_theme ? lv_color_black() : lv_color_white());
 
-        /* LED bao trang thai Den doc lap (Vang = BAT, Xam = TAT, Do = NGAT QT) */
+        /* Icon Bong Den doc lap: Vang + tia sang = BAT, Xam = TAT, Do = NGAT QT */
+        const bool lamp_on = (connected && nd->relay.actual_on && !nd->relay.tripped);
         if (!connected) {
-            style_box(s_home_lamp_dots[i], p->track, p->muted, 1, 5);
+            style_box(s_home_lamp_bulbs[i], p->track, p->muted, 1, LV_RADIUS_CIRCLE);
+            style_box(s_home_lamp_bases[i], p->muted, p->muted, 0, 1);
         } else if (nd->relay.tripped) {
-            style_box(s_home_lamp_dots[i], p->red, lv_color_white(), 1, 5);
-        } else if (nd->relay.actual_on) {
-            style_box(s_home_lamp_dots[i], lv_color_hex(0xFACC15), p->amber, 1, 5);
+            style_box(s_home_lamp_bulbs[i], p->red, lv_color_white(), 1, LV_RADIUS_CIRCLE);
+            style_box(s_home_lamp_bases[i], p->sub, p->sub, 0, 1);
+        } else if (lamp_on) {
+            const lv_color_t yellow = lv_color_hex(0xFACC15);
+            style_box(s_home_lamp_bulbs[i], yellow, p->amber, 1, LV_RADIUS_CIRCLE);
+            style_box(s_home_lamp_bases[i], p->sub, p->sub, 0, 1);
         } else {
-            style_box(s_home_lamp_dots[i], p->track, p->muted, 1, 5);
+            style_box(s_home_lamp_bulbs[i], p->track, p->muted, 1, LV_RADIUS_CIRCLE);
+            style_box(s_home_lamp_bases[i], p->muted, p->muted, 0, 1);
         }
-
-        char rssi_s[16];
-        if (nd->has_rf && connected) snprintf(rssi_s, sizeof(rssi_s), "%d", (int)nd->rssi);
-        else snprintf(rssi_s, sizeof(rssi_s), "--");
-        lv_label_set_text(s_home_rssi[i], rssi_s);
-        set_txt_c(s_home_rssi[i], p->sub);
+        for (uint32_t r = 0; r < 3; ++r) {
+            lv_obj_set_hidden(s_home_lamp_rays[i][r], !lamp_on);
+        }
 
         /* Cham tron trang thai ket noi Node: Xanh la = ON, Do = OFF */
         const lv_color_t node_dot_c = connected ? p->green : p->red;
@@ -1848,8 +1954,6 @@ static void home_refresh(void)
             pill_bd = p->red;
             pill_fg = lv_color_white();
             pill_txt = "NGẮT QT";
-        } else if (nd->state == HMI_NODE_ONLINE) {
-            pill_txt = nd->relay.actual_on ? "ON•ĐÈN" : "ON•TẮT";
         }
         style_box(s_home_st_pills[i], pill_bg, pill_bd, 1, 5);
         lv_label_set_text(s_home_st_lbls[i], pill_txt);
@@ -2031,19 +2135,22 @@ static void detail_refresh(void)
     }
 
     const hmi_relay_t *r = &nd->relay;
-    char diag[64];
+    char diag[48];
     struct tm now_tm = {0};
-    if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                 nd->has_rf ? (int)nd->rssi : 0,
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+    const bool has_time = hmi_model_get_local_time(&now_tm);
+    if (has_time) {
+        char dstr[16];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(diag, sizeof(diag), "RF:%d \xE2\x80\xA2 %s",
+                 nd->has_rf ? (int)nd->rssi : 0, dstr);
     } else {
-        snprintf(diag, sizeof(diag), "RSSI: %ddBm \xE2\x80\xA2 %us",
+        snprintf(diag, sizeof(diag), "RF:%ddBm \xE2\x80\xA2 %us",
                  nd->has_rf ? (int)nd->rssi : 0,
                  (unsigned)l->period_s);
     }
     lv_label_set_text(s_detail_diag, diag);
+    set_txt_c(s_detail_diag, p->sub);
+    update_clock_pill(&s_detail_clk, p, p->primary, &now_tm, has_time);
 
     lv_color_t lp_bg = p->card;
     lv_color_t lp_bd = p->divider;
@@ -2210,16 +2317,18 @@ static void node_set_refresh(void)
 
     /* ---- Trang 2/2: Den & Hen gio bat tat ---- */
     const hmi_relay_t *r = &model.nodes[s_active_node].relay;
-    char hdr_buf[48];
+    char hdr_buf[36];
     struct tm now_tm = {0};
-    if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d",
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min);
+    const bool has_time = hmi_model_get_local_time(&now_tm);
+    if (has_time) {
+        char dstr[16];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %s", dstr);
     } else {
-        snprintf(hdr_buf, sizeof(hdr_buf), "HẸN GIỜ ĐÈN \xE2\x80\xA2 Chờ giờ");
+        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 Chờ giờ");
     }
     lv_label_set_text(s_rly_title, hdr_buf);
+    update_clock_pill(&s_rly_clk, p, p->primary, &now_tm, has_time);
 
     if (r->tripped) {
         style_box(s_rly_st_pill, p->red, p->red, 0, 5);
@@ -2310,19 +2419,22 @@ static void net_set_refresh(void)
     }
     lv_label_set_text(s_net_info_line1, line1);
 
-    char line2[96];
+    char line2[64];
     struct tm now_tm = {0};
-    if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 Giờ: %02d/%02d/%04d %02d:%02d:%02d",
+    const bool has_time = hmi_model_get_local_time(&now_tm);
+    if (has_time) {
+        char dstr[16];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 %s",
                  model.net.mqtt_ok ? "OK" : (model.net.mqtt_en ? "Chờ" : "Tắt"),
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+                 dstr);
     } else {
-        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 4G: %s \xE2\x80\xA2 Chờ đồng bộ giờ",
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 4G: %s \xE2\x80\xA2 Chờ giờ",
                  model.net.mqtt_ok ? "OK" : (model.net.mqtt_en ? "Chờ" : "Tắt"),
                  model.net.g4_ok ? model.net.operator_name : "OFF");
     }
     lv_label_set_text(s_net_info_line2, line2);
+    update_clock_pill(&s_net_clk, p, p->primary, &now_tm, has_time);
 
     const hmi_net_mode_t modes[4] = {HMI_NET_MODE_WIFI, HMI_NET_MODE_4G,
                                      HMI_NET_MODE_AUTO, HMI_NET_MODE_OFF};
@@ -2484,18 +2596,21 @@ static void gw_info_refresh(void)
         }
     }
 
-    char diag[96];
+    char diag[64];
     struct tm now_tm = {0};
-    if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                 hmi_net_mode_label(model.net.mode), (unsigned)l->period_s,
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+    const bool has_time = hmi_model_get_local_time(&now_tm);
+    if (has_time) {
+        char dstr[16];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(diag, sizeof(diag), "%s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 %s",
+                 hmi_net_mode_label(model.net.mode), (unsigned)l->period_s, dstr);
     } else {
-        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 Chờ đồng bộ giờ",
+        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 Chờ giờ",
                  hmi_net_mode_label(model.net.mode), (unsigned)l->period_s);
     }
     lv_label_set_text(s_gw_diag, diag);
+    set_txt_c(s_gw_diag, p->sub);
+    update_clock_pill(&s_gw_clk, p, gw_lost ? p->red : p->primary, &now_tm, has_time);
 
     const char *banner_txt =
         gw_lost                       ? "MẤT KẾT NỐI GATEWAY (UART2)" :
@@ -2836,53 +2951,38 @@ static void ui_clock_only_refresh(lv_obj_t *active)
         return;
     }
 
+    const ui_palette_t *p = ui_theme_palette(sm.dark_theme);
     if (active == s_home) {
-        char top_txt[64];
-        if (sm.net.state == HMI_NET_GW_LOST) {
-            snprintf(top_txt, sizeof(top_txt), "MẤT GW \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                     now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                     now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
-        } else {
-            const char *net_tag =
-                (sm.net.state == HMI_NET_WIFI_OK) ? (sm.net.mqtt_ok ? "Wi-Fi\xE2\x80\xA2MQ" : "Wi-Fi") :
-                (sm.net.state == HMI_NET_4G_OK)   ? (sm.net.mqtt_ok ? "4G\xE2\x80\xA2MQ" : "4G") :
-                (sm.net.state == HMI_NET_OFFLINE_LOCAL) ? "Nội bộ" :
-                (sm.net.state == HMI_NET_MQTT_ERR)      ? "Lỗi MQ" :
-                                                          "Đang nối";
-            snprintf(top_txt, sizeof(top_txt), "%s \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                     net_tag,
-                     now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                     now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
-        }
-        lv_label_set_text(s_home_status, top_txt);
+        home_update_clock_widgets(&sm, p, &now_tm, true);
     } else if (active == s_detail) {
         const hmi_node_t *nd = &sm.nodes[s_active_node];
-        char diag[64];
-        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                 nd->has_rf ? (int)nd->rssi : 0,
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        char dstr[16], diag[48];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(diag, sizeof(diag), "RF:%d \xE2\x80\xA2 %s",
+                 nd->has_rf ? (int)nd->rssi : 0, dstr);
         lv_label_set_text(s_detail_diag, diag);
+        update_clock_pill(&s_detail_clk, p, p->primary, &now_tm, true);
     } else if (active == s_node_set && s_node_set_page == 1U) {
-        char hdr_buf[48];
-        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d",
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min);
+        char dstr[16], hdr_buf[36];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %s", dstr);
         lv_label_set_text(s_rly_title, hdr_buf);
+        update_clock_pill(&s_rly_clk, p, p->primary, &now_tm, true);
     } else if (active == s_net_set) {
-        char line2[96];
-        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 Giờ: %02d/%02d/%04d %02d:%02d:%02d",
-                 sm.net.mqtt_ok ? "OK" : (sm.net.mqtt_en ? "Chờ" : "Tắt"),
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        char dstr[16], line2[64];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 %s",
+                 sm.net.mqtt_ok ? "OK" : (sm.net.mqtt_en ? "Chờ" : "Tắt"), dstr);
         lv_label_set_text(s_net_info_line2, line2);
+        update_clock_pill(&s_net_clk, p, p->primary, &now_tm, true);
     } else if (active == s_gw_info) {
-        char diag[96];
-        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
-                 hmi_net_mode_label(sm.net.mode), (unsigned)sm.gw_env.limits.period_s,
-                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
-                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        char dstr[16], diag[64];
+        fmt_wday_date(&now_tm, dstr, sizeof(dstr));
+        snprintf(diag, sizeof(diag), "%s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 %s",
+                 hmi_net_mode_label(sm.net.mode), (unsigned)sm.gw_env.limits.period_s, dstr);
         lv_label_set_text(s_gw_diag, diag);
+        const bool gw_lost = (sm.net.state == HMI_NET_GW_LOST);
+        update_clock_pill(&s_gw_clk, p, gw_lost ? p->red : p->primary, &now_tm, true);
     }
 }
 
@@ -2976,11 +3076,24 @@ static void build_home(void)
     /* Topbar (0..26) */
     s_home_top = make_panel(s_home, 0, 0, 320, 26, 0);
     s_home_net_dot = make_panel(s_home_top, 6, 8, 10, 10, 5);
+    s_home_wifi_ico = lv_label_create(s_home_top);
+    lv_label_set_text(s_home_wifi_ico, LV_SYMBOL_WIFI);
+    lv_obj_set_pos(s_home_wifi_ico, 20, 4);
+    lv_obj_set_style_text_font(s_home_wifi_ico, &lv_font_montserrat_16, LV_PART_MAIN);
+    lv_obj_set_hidden(s_home_wifi_ico, true);
+
+    s_home_mq_pill = make_panel(s_home_top, 41, 4, 28, 17, 5);
+    s_home_mq_lbl = lv_label_create(s_home_mq_pill);
+    lv_obj_set_style_text_font(s_home_mq_lbl, &ui_font_vn_12, LV_PART_MAIN);
+    lv_obj_center(s_home_mq_lbl);
+
     s_home_status = lv_label_create(s_home_top);
-    lv_obj_set_pos(s_home_status, 20, 3);
-    lv_obj_set_width(s_home_status, 240);
+    lv_obj_set_pos(s_home_status, 73, 5);
+    lv_obj_set_width(s_home_status, 91);
     lv_label_set_long_mode(s_home_status, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_text_font(s_home_status, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_home_status, &ui_font_vn_12, LV_PART_MAIN);
+
+    make_clock_pill(&s_home_clk, s_home_top, 166, 3, 94, 20);
 
     s_home_theme_btn = make_btn(s_home_top, "SÁNG", 264, 2, 52, 21, &ui_font_vn_14);
     s_home_theme_lbl = lv_obj_get_child(s_home_theme_btn, 0);
@@ -3010,14 +3123,33 @@ static void build_home(void)
         lv_obj_set_style_text_font(s_home_badge_lbls[i], &lv_font_montserrat_14, LV_PART_MAIN);
         lv_obj_center(s_home_badge_lbls[i]);
 
-        s_home_lamp_dots[i] = make_panel(card, 40, 10, 9, 9, 5);
-        lv_obj_set_clickable(s_home_lamp_dots[i], false);
+        /* Icon Bong Den (24x19): bong tron + dui den + 3 tia sang */
+        lv_obj_t *lbox = lv_obj_create(card);
+        lv_obj_set_pos(lbox, 43, 4);
+        lv_obj_set_size(lbox, 24, 19);
+        lv_obj_set_style_bg_opa(lbox, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_border_width(lbox, 0, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(lbox, 0, LV_PART_MAIN);
+        lv_obj_set_scrollable(lbox, false);
+        lv_obj_set_clickable(lbox, false);
+        s_home_lamp_box[i] = lbox;
 
-        s_home_rssi[i] = lv_label_create(card);
-        lv_obj_set_pos(s_home_rssi[i], 50, 8);
-        lv_obj_set_width(s_home_rssi[i], 23);
-        lv_obj_set_style_text_font(s_home_rssi[i], &lv_font_montserrat_12, LV_PART_MAIN);
-        lv_obj_set_clickable(s_home_rssi[i], false);
+        s_home_lamp_bulbs[i] = make_panel(lbox, 7, 4, 10, 10, LV_RADIUS_CIRCLE);
+        lv_obj_set_clickable(s_home_lamp_bulbs[i], false);
+        s_home_lamp_bases[i] = make_panel(lbox, 9, 14, 6, 3, 1);
+        lv_obj_set_clickable(s_home_lamp_bases[i], false);
+
+        const int32_t rx[3] = {11, 2, 19};
+        const int32_t ry[3] = {0, 6, 6};
+        const int32_t rw[3] = {2, 3, 3};
+        const int32_t rh[3] = {3, 2, 2};
+        const lv_color_t yellow = lv_color_hex(0xFACC15);
+        for (uint32_t r = 0; r < 3; ++r) {
+            s_home_lamp_rays[i][r] = make_panel(lbox, rx[r], ry[r], rw[r], rh[r], 1);
+            style_box(s_home_lamp_rays[i][r], yellow, yellow, 0, 1);
+            lv_obj_set_clickable(s_home_lamp_rays[i][r], false);
+            lv_obj_set_hidden(s_home_lamp_rays[i][r], true);
+        }
 
         s_home_st_dots[i] = make_panel(card, 74, 10, 9, 9, 5);
         lv_obj_set_clickable(s_home_st_dots[i], false);
@@ -3129,10 +3261,12 @@ static void detail_build(void)
     }
 
     s_detail_diag = lv_label_create(s_detail);
-    lv_obj_set_pos(s_detail_diag, 6, 193);
-    lv_obj_set_width(s_detail_diag, 214);
+    lv_obj_set_pos(s_detail_diag, 5, 193);
+    lv_obj_set_width(s_detail_diag, 110);
     lv_label_set_long_mode(s_detail_diag, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_detail_diag, &ui_font_vn_12, LV_PART_MAIN);
+
+    make_clock_pill(&s_detail_clk, s_detail, 118, 190, 96, 19);
 
     s_detail_lamp_pill = make_panel(s_detail, 222, 190, 94, 19, 5);
     lv_obj_set_clickable(s_detail_lamp_pill, true);
@@ -3241,11 +3375,13 @@ static void node_set_build(void)
     lv_obj_set_hidden(s_node_p2, true);
 
     s_rly_title = lv_label_create(s_node_p2);
-    lv_label_set_text(s_rly_title, "HẸN GIỜ ĐÈN");
-    lv_obj_set_pos(s_rly_title, 6, 6);
-    lv_obj_set_width(s_rly_title, 202);
+    lv_label_set_text(s_rly_title, "ĐÈN");
+    lv_obj_set_pos(s_rly_title, 6, 7);
+    lv_obj_set_width(s_rly_title, 102);
     lv_label_set_long_mode(s_rly_title, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_text_font(s_rly_title, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_rly_title, &ui_font_vn_12, LV_PART_MAIN);
+
+    make_clock_pill(&s_rly_clk, s_node_p2, 112, 4, 94, 19);
 
     s_rly_st_pill = make_panel(s_node_p2, 212, 3, 104, 22, 5);
     s_rly_st_lbl = lv_label_create(s_rly_st_pill);
@@ -3337,16 +3473,18 @@ static void net_set_build(void)
     lv_obj_center(s_net_pill_lbl);
 
     /* Status summary card */
-    s_net_info_card = make_panel(s_net_set, 4, 34, 312, 38, 6);
+    s_net_info_card = make_panel(s_net_set, 4, 34, 312, 40, 6);
     s_net_info_line1 = lv_label_create(s_net_info_card);
     lv_obj_set_pos(s_net_info_line1, 8, 2);
     lv_obj_set_width(s_net_info_line1, 296);
     lv_obj_set_style_text_font(s_net_info_line1, &ui_font_vn_14, LV_PART_MAIN);
     s_net_info_line2 = lv_label_create(s_net_info_card);
-    lv_obj_set_pos(s_net_info_line2, 8, 19);
-    lv_obj_set_width(s_net_info_line2, 296);
+    lv_obj_set_pos(s_net_info_line2, 8, 20);
+    lv_obj_set_width(s_net_info_line2, 194);
     lv_label_set_long_mode(s_net_info_line2, LV_LABEL_LONG_CLIP);
-    lv_obj_set_style_text_font(s_net_info_line2, &ui_font_vn_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_net_info_line2, &ui_font_vn_12, LV_PART_MAIN);
+
+    make_clock_pill(&s_net_clk, s_net_info_card, 208, 18, 96, 19);
 
     /* Mode selector */
     const char *mode_names[4] = {"WIFI", "4G", "TỰ ĐỘNG", "TẮT"};
@@ -3554,10 +3692,12 @@ static void gw_info_build(void)
     }
 
     s_gw_diag = lv_label_create(s_gw_info);
-    lv_obj_set_pos(s_gw_diag, 8, 192);
-    lv_obj_set_width(s_gw_diag, 304);
+    lv_obj_set_pos(s_gw_diag, 6, 193);
+    lv_obj_set_width(s_gw_diag, 210);
     lv_label_set_long_mode(s_gw_diag, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_gw_diag, &ui_font_vn_12, LV_PART_MAIN);
+
+    make_clock_pill(&s_gw_clk, s_gw_info, 220, 190, 96, 19);
 
     s_gw_alert_box = make_panel(s_gw_info, 4, 211, 312, 26, 6);
     s_gw_alert_lbl = lv_label_create(s_gw_alert_box);
