@@ -68,18 +68,3 @@
  * hoac dien SSID/PASS vao day neu muon test nhanh khong can HMI. */
 #define GW_FALLBACK_WIFI_SSID    ""
 #define GW_FALLBACK_WIFI_PASS    ""
-
-/* OTA release provisioning. Keep both values empty in source control.
- * A production build must inject the HTTPS manifest endpoint and the release
- * public key through a private board configuration before OTA is enabled. */
-#ifndef GW_OTA_MANIFEST_URL
-#define GW_OTA_MANIFEST_URL       ""
-#endif
-
-#ifndef GW_OTA_RELEASE_KEY_ID
-#define GW_OTA_RELEASE_KEY_ID     ""
-#endif
-
-#ifndef GW_OTA_RELEASE_PUBLIC_KEY_PEM
-#define GW_OTA_RELEASE_PUBLIC_KEY_PEM ""
-#endif

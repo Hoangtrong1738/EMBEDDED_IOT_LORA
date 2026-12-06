@@ -21,7 +21,6 @@
 #include "gateway_state.h"
 #include "gw_dht11.h"
 #include "gw_hmi_uart.h"
-#include "gw_ota.h"
 #include "gw_limits.h"
 #include "gw_net_mqtt.h"
 #include "gw_nvs.h"
@@ -104,17 +103,6 @@ static QueueHandle_t s_app_events = NULL;
 static QueueHandle_t s_radio_controls = NULL;
 static TaskHandle_t s_radio_task = NULL;
 static volatile uint16_t s_gw_dht_period_s = 5U;
-
-static void gateway_ota_health_task(void *arg)
-{
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(30000U));
-    const esp_err_t err = gw_ota_mark_running_image_valid();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "OTA boot health confirmation failed: %s", esp_err_to_name(err));
-    }
-    vTaskDelete(NULL);
-}
 
 static uint32_t now_ms(void)
 {
@@ -1359,7 +1347,6 @@ void app_main(void)
 
     ESP_ERROR_CHECK(gw_nvs_init());
     ESP_ERROR_CHECK(gw_nvs_load(&s_boot_cfg));
-    ESP_ERROR_CHECK(gw_ota_init());
     s_gw_dht_period_s = s_boot_cfg.gw_env_lim.period_s;
 
     const esp_err_t alarm_error = gateway_alarm_init();
@@ -1412,10 +1399,6 @@ void app_main(void)
                                 NULL, 2U, NULL, 1) != pdPASS) {
         ESP_LOGE(TAG, "Gateway task creation failed");
         return;
-    }
-    if (xTaskCreate(gateway_ota_health_task, "ota_health", 2048U,
-                    NULL, 1U, NULL) != pdPASS) {
-        ESP_LOGW(TAG, "OTA health task creation failed; pending image will rollback on reboot");
     }
     if (init_dio0_interrupt() != ESP_OK) {
         ESP_LOGW(TAG, "DIO0 interrupt unavailable; 20 ms radio fallback active");

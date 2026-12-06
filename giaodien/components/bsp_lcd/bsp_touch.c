@@ -25,7 +25,7 @@ static const char *TAG = "bsp_touch";
 #define XPT_CMD_Y_PWR_DOWN   0x90U
 
 #define XPT_Z1_THRESH        ((TOUCH_Z1_MIN) > 90U ? (TOUCH_Z1_MIN) : 90U)
-#define XPT_BURST_N          7
+#define XPT_BURST_N          5
 #define XPT_MAX_SPREAD       140U
 #define TOUCH_CAL_MAGIC      0x5443414CU
 #define TOUCH_CAL_NVS_NS     "touch_cal"
@@ -193,15 +193,13 @@ bool bsp_touch_read_raw_point(uint16_t *raw_x, uint16_t *raw_y, uint16_t *z1_out
     uint16_t x_samples[XPT_BURST_N];
     uint16_t y_samples[XPT_BURST_N];
 
-    /* On dinh kenh X truoc khi doc 7 mau lien tiep */
-    (void)xpt_read_raw_locked(XPT_CMD_X_KEEP_ON);
+    /* On dinh kenh X (1 dummy) truoc khi doc 5 mau lien tiep */
     (void)xpt_read_raw_locked(XPT_CMD_X_KEEP_ON);
     for (int i = 0; i < XPT_BURST_N; ++i) {
         x_samples[i] = xpt_read_raw_locked(XPT_CMD_X_KEEP_ON);
     }
 
-    /* On dinh kenh Y truoc khi doc 7 mau lien tiep */
-    (void)xpt_read_raw_locked(XPT_CMD_Y_KEEP_ON);
+    /* On dinh kenh Y (1 dummy) truoc khi doc 5 mau lien tiep */
     (void)xpt_read_raw_locked(XPT_CMD_Y_KEEP_ON);
     for (int i = 0; i < XPT_BURST_N; ++i) {
         y_samples[i] = xpt_read_raw_locked(XPT_CMD_Y_KEEP_ON);
@@ -226,9 +224,9 @@ bool bsp_touch_read_raw_point(uint16_t *raw_x, uint16_t *raw_y, uint16_t *z1_out
         return false;
     }
 
-    /* Trung binh 3 mau giua (index 2, 3, 4 trong 7 mau) */
-    const uint16_t rx = (uint16_t)(((uint32_t)x_samples[2] + x_samples[3] + x_samples[4] + 1U) / 3U);
-    const uint16_t ry = (uint16_t)(((uint32_t)y_samples[2] + y_samples[3] + y_samples[4] + 1U) / 3U);
+    /* Trung binh 3 mau giua (index 1, 2, 3 trong 5 mau) */
+    const uint16_t rx = (uint16_t)(((uint32_t)x_samples[1] + x_samples[2] + x_samples[3] + 1U) / 3U);
+    const uint16_t ry = (uint16_t)(((uint32_t)y_samples[1] + y_samples[2] + y_samples[3] + 1U) / 3U);
 
     if (rx == 0U || rx >= 4095U || ry == 0U || ry >= 4095U) {
         return false;
@@ -421,7 +419,7 @@ static void lvgl_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
         s_last_x = x;
         s_last_y = y;
         if (!s_touch_pressed) {
-            ESP_LOGI(TAG, "Touch raw=(%u,%u) z1=%u -> x=%ld y=%ld",
+            ESP_LOGD(TAG, "Touch raw=(%u,%u) z1=%u -> x=%ld y=%ld",
                      (unsigned)rx, (unsigned)ry, (unsigned)z1, (long)x, (long)y);
         }
         s_touch_pressed = true;

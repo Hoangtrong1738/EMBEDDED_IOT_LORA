@@ -192,6 +192,40 @@ static void eval_gw_env_locked(hmi_gw_env_t *g)
     }
 }
 
+static uint8_t clamp_brightness_pct(uint8_t pct)
+{
+    if (pct < 10U) return 10U;
+    if (pct > 100U) return 100U;
+    return pct;
+}
+
+static uint8_t brightness_load_nvs(void)
+{
+    uint8_t pct = 100U;
+    nvs_handle_t h;
+    if (nvs_open("hmi_ui", NVS_READONLY, &h) != ESP_OK) {
+        return pct;
+    }
+    uint8_t saved = 100U;
+    if (nvs_get_u8(h, "bl_pct", &saved) == ESP_OK) {
+        pct = clamp_brightness_pct(saved);
+    }
+    nvs_close(h);
+    return pct;
+}
+
+static void brightness_save_nvs(uint8_t pct)
+{
+    nvs_handle_t h;
+    if (nvs_open("hmi_ui", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (nvs_set_u8(h, "bl_pct", clamp_brightness_pct(pct)) == ESP_OK) {
+        (void)nvs_commit(h);
+    }
+    nvs_close(h);
+}
+
 static void gw_limits_load_nvs(hmi_gw_limits_t *lim)
 {
     hmi_gw_limits_defaults(lim);
@@ -518,7 +552,7 @@ static void init_default_state_locked(void)
     gw_limits_load_nvs(&s_model.gw_env.limits);
     energy_load_nvs();
     s_model.dark_theme = true; /* Mac dinh Phuong an 1: SCADA Midnight Slate (Nen Toi) */
-    s_model.brightness_pct = 100U;
+    s_model.brightness_pct = brightness_load_nvs();
     s_model.revision = 1U;
 }
 
@@ -1181,12 +1215,18 @@ void hmi_model_set_dark_theme(bool dark)
 
 void hmi_model_set_brightness(uint8_t pct)
 {
+    pct = clamp_brightness_pct(pct);
+    bool changed = false;
     lock_model();
     if (s_model.brightness_pct != pct) {
         s_model.brightness_pct = pct;
         s_model.revision++;
+        changed = true;
     }
     unlock_model();
+    if (changed) {
+        brightness_save_nvs(pct);
+    }
 }
 
 uint8_t hmi_model_get_alarm_log(hmi_alarm_log_entry_t *out, uint8_t max_entries)

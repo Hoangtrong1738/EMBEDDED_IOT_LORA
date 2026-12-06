@@ -270,7 +270,7 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
             rssi = (int16_t)strtol(f[10], NULL, 10);
             snr_x10 = (int16_t)parse_scaled_x10(f[11]);
         }
-        ESP_LOGI(TAG, "GW TLM: node=%u seq=%u V=%.1f A=%.2f W=%.0f T=%.1f H=%u st=0x%02X rssi=%d",
+        ESP_LOGD(TAG, "GW TLM: node=%u seq=%u V=%.1f A=%.2f W=%.0f T=%.1f H=%u st=0x%02X rssi=%d",
                  (unsigned)id, (unsigned)seq, v_x10 / 10.0f, ma / 1000.0f,
                  mw / 1000.0f, t_x10 / 10.0f, (unsigned)hum, (unsigned)st, (int)rssi);
         hmi_model_apply_tlm(id, seq, v_x10, ma, mw, wh, t_x10, hum, st,
@@ -385,7 +385,7 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         const int16_t t_x10 = (int16_t)strtol(f[1], NULL, 10);
         const uint16_t h_pct = (uint16_t)strtoul(f[2], NULL, 10);
         const uint8_t st = (uint8_t)strtoul(f[3], NULL, 0);
-        ESP_LOGI(TAG, "GW ENV: T=%.1f H=%u%% st=0x%02X", (double)t_x10 / 10.0, (unsigned)h_pct, (unsigned)st);
+        ESP_LOGD(TAG, "GW ENV: T=%.1f H=%u%% st=0x%02X", (double)t_x10 / 10.0, (unsigned)h_pct, (unsigned)st);
         hmi_model_apply_gw_env(t_x10, h_pct, st, t_ms);
         return true;
     }

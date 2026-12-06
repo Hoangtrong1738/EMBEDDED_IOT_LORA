@@ -22,8 +22,8 @@
 #define LCD_LOGICAL_V_RES       LCD_V_RES
 #define LCD_SPI_HZ              (80 * 1000 * 1000)
 
-/* Double LVGL DMA buffer: 320 x 20 x 2B x 2 = 25.6 KB SRAM */
-#define LCD_BUF_LINES           20
+/* Double LVGL DMA buffer: 320 x 40 x 2B x 2 = 51.2 KB SRAM (giam 50% so ngat DMA) */
+#define LCD_BUF_LINES           40
 
 /* Raw color test da xac nhan huong ngang voi swap_xy=0. */
 #define LCD_BGR_ORDER           0

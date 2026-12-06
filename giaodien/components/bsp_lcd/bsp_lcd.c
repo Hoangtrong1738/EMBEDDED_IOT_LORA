@@ -18,42 +18,6 @@
 static const char *TAG = "bsp_lcd";
 static uint8_t s_brightness_pct = 100U;
 static bool s_bl_ready = false;
-static uint16_t *s_dma_buffer = NULL;
-static SemaphoreHandle_t s_color_done_sem = NULL;
-
-static bool IRAM_ATTR lcd_color_trans_done_cb(esp_lcd_panel_io_handle_t panel_io,
-                                               esp_lcd_panel_io_event_data_t *edata,
-                                               void *user_ctx)
-{
-    (void)panel_io;
-    (void)edata;
-    SemaphoreHandle_t sem = (SemaphoreHandle_t)user_ctx;
-    BaseType_t higher_priority_task_woken = pdFALSE;
-    xSemaphoreGiveFromISR(sem, &higher_priority_task_woken);
-    return higher_priority_task_woken == pdTRUE;
-}
-
-static esp_err_t draw_bitmap_sync(esp_lcd_panel_handle_t panel, int x_start, int y_start,
-                                  int x_end, int y_end, const void *pixels)
-{
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(panel, x_start, y_start,
-                                                 x_end, y_end, pixels),
-                        TAG, "LCD bitmap draw failed");
-    ESP_RETURN_ON_FALSE(xSemaphoreTake(s_color_done_sem, pdMS_TO_TICKS(1000)) == pdTRUE,
-                        ESP_ERR_TIMEOUT, TAG, "LCD DMA transfer timeout");
-    return ESP_OK;
-}
-
-static esp_err_t ensure_dma_buffer(void)
-{
-    if (s_dma_buffer != NULL) {
-        return ESP_OK;
-    }
-
-    const size_t bytes = (size_t)LCD_H_RES * LCD_BUF_LINES * sizeof(uint16_t);
-    s_dma_buffer = (uint16_t *)heap_caps_calloc(1U, bytes, MALLOC_CAP_DMA);
-    return s_dma_buffer != NULL ? ESP_OK : ESP_ERR_NO_MEM;
-}
 
 static esp_err_t init_backlight_pwm(void)
 {
@@ -103,27 +67,6 @@ uint8_t bsp_lcd_get_brightness(void)
     return s_brightness_pct;
 }
 
-static esp_err_t lcd_clear_black(esp_lcd_panel_handle_t panel)
-{
-    ESP_RETURN_ON_ERROR(ensure_dma_buffer(), TAG, "LCD DMA buffer alloc failed");
-    const int lines = LCD_BUF_LINES;
-    esp_err_t err = ESP_OK;
-    for (int y = 0; y < LCD_V_RES; y += lines) {
-        int y_end = y + lines;
-        if (y_end > LCD_V_RES) {
-            y_end = LCD_V_RES;
-        }
-        err = draw_bitmap_sync(panel, 0, y, LCD_H_RES, y_end, s_dma_buffer);
-        if (err != ESP_OK) {
-            break;
-        }
-    }
-    if (err == ESP_OK) {
-        err = esp_lcd_panel_mirror(panel, LCD_MIRROR_X, LCD_MIRROR_Y);
-    }
-    return err;
-}
-
 /* Standard 2.8" SPI ILI9341 (MSP2807 / TFT_eSPI / Adafruit) power, VCOM & gamma
  * Replaces esp_lcd_ili9341 WROVER-KIT defaults (0xC5={0x43,0x4C}, 0xC7={0xA0})
  * which cause milky/washed-out contrast on standard 2.8" ILI9341 TN panels.
@@ -155,20 +98,7 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
 {
     ESP_RETURN_ON_ERROR(init_backlight_pwm(), TAG, "Backlight PWM init failed");
 
-#if TOUCH_PIN_CS >= 0
-    /* Keo T_CS len HIGH truoc khi khoi tao LCD de tranh XPT2046 xung dot bus SPI3 */
-    const gpio_config_t touch_cs_cfg = {
-        .pin_bit_mask = 1ULL << TOUCH_PIN_CS,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    ESP_RETURN_ON_ERROR(gpio_config(&touch_cs_cfg), TAG, "Touch CS GPIO config failed");
-    ESP_RETURN_ON_ERROR(gpio_set_level((gpio_num_t)TOUCH_PIN_CS, 1), TAG, "Touch CS pull HIGH failed");
-#endif
-
-    /* 1) Khoi tao bus SPI3 (VSPI) rieng cho LCD */
+    /* 1) Khoi tao bus SPI2 (HSPI) rieng cho LCD (tach biet hoan toan voi SPI3 Touch) */
     const spi_bus_config_t bus_cfg = {
         .sclk_io_num = LCD_PIN_SCLK,
         .mosi_io_num = LCD_PIN_MOSI,
@@ -178,13 +108,9 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
         .max_transfer_sz = LCD_H_RES * LCD_BUF_LINES * sizeof(uint16_t),
     };
     ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO),
-                        TAG, "SPI3 bus init failed");
+                        TAG, "LCD SPI bus init failed");
 
-    s_color_done_sem = xSemaphoreCreateBinary();
-    ESP_RETURN_ON_FALSE(s_color_done_sem != NULL, ESP_ERR_NO_MEM, TAG,
-                        "LCD DMA completion semaphore create failed");
-
-    /* 2) Panel IO SPI cho ILI9341 */
+    /* 2) Panel IO SPI cho ILI9341 (nhuong on_color_trans_done cho esp_lvgl_port tranh canh bao ghi de) */
     esp_lcd_panel_io_handle_t io = NULL;
     const esp_lcd_panel_io_spi_config_t io_cfg = {
         .dc_gpio_num = LCD_PIN_DC,
@@ -194,8 +120,6 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
         .lcd_param_bits = 8,
         .spi_mode = 0,
         .trans_queue_depth = 10,
-        .on_color_trans_done = lcd_color_trans_done_cb,
-        .user_ctx = s_color_done_sem,
     };
     ESP_RETURN_ON_ERROR(
         esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)LCD_SPI_HOST, &io_cfg, &io),
@@ -223,7 +147,6 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
                         TAG, "ILI9341 mirror failed");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(panel, LCD_INVERT_COLOR),
                         TAG, "ILI9341 invert_color failed");
-    ESP_RETURN_ON_ERROR(lcd_clear_black(panel), TAG, "ILI9341 clear GRAM failed");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(panel, true), TAG, "ILI9341 display on failed");
     /* 4) LVGL port task ghim tren Core 1 */
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
@@ -267,7 +190,7 @@ esp_err_t bsp_lcd_init(lv_display_t **out_disp)
     if (out_disp != NULL) {
         *out_disp = disp;
     }
-    ESP_LOGI(TAG, "ILI9341 ready %dx%d SPI3=%dMHz buffers=2x%uB free_heap=%luB",
+    ESP_LOGI(TAG, "ILI9341 ready %dx%d SPI2=%dMHz buffers=2x%uB free_heap=%luB",
              LCD_H_RES, LCD_V_RES, LCD_SPI_HZ / 1000000,
              (unsigned)(LCD_H_RES * LCD_BUF_LINES * sizeof(uint16_t)),
              (unsigned long)esp_get_free_heap_size());

@@ -40,6 +40,7 @@ static lv_obj_t *s_home_cards[HMI_NODE_COUNT];
 static lv_obj_t *s_home_strips[HMI_NODE_COUNT];
 static lv_obj_t *s_home_badges[HMI_NODE_COUNT];
 static lv_obj_t *s_home_badge_lbls[HMI_NODE_COUNT];
+static lv_obj_t *s_home_lamp_dots[HMI_NODE_COUNT];
 static lv_obj_t *s_home_rssi[HMI_NODE_COUNT];
 static lv_obj_t *s_home_st_dots[HMI_NODE_COUNT];
 static lv_obj_t *s_home_st_pills[HMI_NODE_COUNT];
@@ -160,6 +161,9 @@ static lv_obj_t *s_detail_values[6];
 static lv_obj_t *s_detail_tracks[6];
 static lv_obj_t *s_detail_fills[6];
 static lv_obj_t *s_detail_diag;
+static lv_obj_t *s_detail_lamp_pill;
+static lv_obj_t *s_detail_lamp_dot;
+static lv_obj_t *s_detail_lamp_lbl;
 static lv_obj_t *s_detail_alert_box;
 static lv_obj_t *s_detail_alert_lbl;
 
@@ -217,7 +221,8 @@ static lv_obj_t *s_net_mute_btn;
 static lv_obj_t *s_net_demo_btn;
 static lv_obj_t *s_net_bl_card;
 static lv_obj_t *s_net_bl_title;
-static lv_obj_t *s_net_bl_btns[3];
+static lv_obj_t *s_net_bl_slider;
+static lv_obj_t *s_net_bl_val_lbl;
 static lv_obj_t *s_net_cal_btn;
 static lv_obj_t *s_cal_panel;
 static lv_obj_t *s_cal_cross_h;
@@ -264,6 +269,9 @@ static uint8_t s_save_state = 0U;
 static uint32_t s_save_ts_ms = 0U;
 static uint32_t s_seen_ack_cnt = 0U;
 static lv_timer_t *s_auto_commit_timer = NULL;
+static lv_timer_t *s_rly_commit_timer = NULL;
+static bool s_rly_dirty = false;
+static uint8_t s_rly_dirty_node = 0U;
 static hmi_gw_limits_t s_edit_gw_lim;
 static bool s_gw_saved_flash = false;
 static uint32_t s_gw_save_ts_ms = 0U;
@@ -291,6 +299,7 @@ static void alarm_log_refresh(void);
 static void energy_refresh(void);
 static void node_commit_limits(void);
 static void node_flush_pending_commit(void);
+static void relay_flush_pending_commit(void);
 
 static void set_txt_c(lv_obj_t *obj, lv_color_t c)
 {
@@ -774,6 +783,19 @@ static void open_node_set_cb(lv_event_t *event)
     lv_screen_load_anim(s_node_set, LV_SCR_LOAD_ANIM_MOVE_LEFT, 120, 0, false);
 }
 
+static void open_node_lamp_set_cb(lv_event_t *event)
+{
+    (void)event;
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    node_edit_load_from_model(&model, true);
+    s_node_set_page = 1U;
+    s_save_state = 0U;
+    s_seen_ack_cnt = model.last_ack.counter;
+    node_set_refresh();
+    lv_screen_load_anim(s_node_set, LV_SCR_LOAD_ANIM_MOVE_LEFT, 120, 0, false);
+}
+
 static void open_net_set_cb(lv_event_t *event)
 {
     (void)event;
@@ -1137,12 +1159,30 @@ static void demo_cb(lv_event_t *event)
     hmi_model_set_demo_mode(!model.demo_mode, lv_tick_get());
 }
 
-static void brightness_cb(lv_event_t *event)
+static void brightness_slider_cb(lv_event_t *event)
 {
-    const uint8_t percent = (uint8_t)(intptr_t)lv_event_get_user_data(event);
+    lv_obj_t *sl = lv_event_get_target_obj(event);
+    int32_t val = lv_slider_get_value(sl);
+    if (val < 10) val = 10;
+    if (val > 100) val = 100;
     s_screen_dimmed = false;
-    bsp_lcd_set_brightness(percent);
-    hmi_model_set_brightness(percent);
+    bsp_lcd_set_brightness((uint8_t)val);
+    if (s_net_bl_val_lbl != NULL) {
+        char buf[8];
+        snprintf(buf, sizeof(buf), "%ld%%", (long)val);
+        lv_label_set_text(s_net_bl_val_lbl, buf);
+    }
+}
+
+static void brightness_release_cb(lv_event_t *event)
+{
+    lv_obj_t *sl = lv_event_get_target_obj(event);
+    int32_t val = lv_slider_get_value(sl);
+    if (val < 10) val = 10;
+    if (val > 100) val = 100;
+    s_screen_dimmed = false;
+    bsp_lcd_set_brightness((uint8_t)val);
+    hmi_model_set_brightness((uint8_t)val);
 }
 
 #define CAL_MARGIN_X  20
@@ -1310,6 +1350,7 @@ static void node_flush_pending_commit(void)
     } else {
         node_cancel_auto_commit();
     }
+    relay_flush_pending_commit();
 }
 
 static void node_step_cb(lv_event_t *event)
@@ -1430,6 +1471,7 @@ static void node_set_prev_page_cb(lv_event_t *event)
 {
     (void)event;
     if (s_node_set_page > 0U) {
+        relay_flush_pending_commit();
         s_node_set_page = 0U;
         node_set_refresh();
     }
@@ -1456,6 +1498,7 @@ static void node_set_gesture_cb(lv_event_t *event)
         s_node_set_page = 1U;
         node_set_refresh();
     } else if (dir == LV_DIR_RIGHT && s_node_set_page == 1U) {
+        relay_flush_pending_commit();
         s_node_set_page = 0U;
         node_set_refresh();
     }
@@ -1572,16 +1615,66 @@ static void gw_set_bz_cb(lv_event_t *event)
 /* =========================================================================
  * Den & Hen gio bat tat Callbacks (Trang 2 trong SETTING Node)
  * ========================================================================= */
-static void relay_commit(const hmi_relay_t *r)
+static void relay_cancel_auto_commit(void)
 {
+    if (s_rly_commit_timer != NULL) {
+        lv_timer_delete(s_rly_commit_timer);
+        s_rly_commit_timer = NULL;
+    }
+}
+
+static void relay_commit_node(uint8_t node_idx, const hmi_relay_t *r)
+{
+    relay_cancel_auto_commit();
+    s_rly_dirty = false;
+    if (node_idx >= HMI_NODE_COUNT || r == NULL) return;
     hmi_model_t model;
     hmi_model_get_snapshot(&model);
-    hmi_model_set_local_relay((uint8_t)(s_active_node + 1U), r, lv_tick_get());
+    hmi_model_set_local_relay((uint8_t)(node_idx + 1U), r, lv_tick_get());
     if (!model.demo_mode) {
-        report_send_error("RLYSET", hmi_proto_send_rlyset((uint8_t)(s_active_node + 1U), r));
+        report_send_error("RLYSET", hmi_proto_send_rlyset((uint8_t)(node_idx + 1U), r));
     }
     if (lv_screen_active() == s_detail) detail_refresh();
     else if (lv_screen_active() == s_node_set) node_set_refresh();
+}
+
+static void relay_commit(const hmi_relay_t *r)
+{
+    relay_commit_node(s_active_node, r);
+}
+
+static void relay_auto_commit_timer_cb(lv_timer_t *timer)
+{
+    (void)timer;
+    relay_cancel_auto_commit();
+    if (s_rly_dirty && s_rly_dirty_node < HMI_NODE_COUNT) {
+        hmi_model_t model;
+        hmi_model_get_snapshot(&model);
+        const hmi_relay_t r = model.nodes[s_rly_dirty_node].relay;
+        relay_commit_node(s_rly_dirty_node, &r);
+    }
+}
+
+static void relay_schedule_auto_commit(void)
+{
+    if (s_rly_commit_timer == NULL) {
+        s_rly_commit_timer = lv_timer_create(relay_auto_commit_timer_cb, 450U, NULL);
+    } else {
+        lv_timer_reset(s_rly_commit_timer);
+    }
+}
+
+static void relay_flush_pending_commit(void)
+{
+    if (s_rly_dirty && s_rly_dirty_node < HMI_NODE_COUNT) {
+        hmi_model_t model;
+        hmi_model_get_snapshot(&model);
+        const hmi_relay_t r = model.nodes[s_rly_dirty_node].relay;
+        relay_commit_node(s_rly_dirty_node, &r);
+    } else {
+        relay_cancel_auto_commit();
+        s_rly_dirty = false;
+    }
 }
 
 static void relay_mode_cb(lv_event_t *event)
@@ -1600,14 +1693,19 @@ static void relay_sched_step_cb(lv_event_t *event)
     hmi_model_t model;
     hmi_model_get_snapshot(&model);
     hmi_relay_t r = model.nodes[s_active_node].relay;
-    const int32_t delta = (code < 0) ? -30 : 30;
+    const int32_t delta = (code < 0) ? -1 : 1;
     const int32_t field = (code < 0) ? (int32_t)(-code) : (int32_t)code;
     if (field == 1) {
         r.on_min = (uint16_t)(((int32_t)r.on_min + delta + 1440) % 1440);
     } else if (field == 2) {
         r.off_min = (uint16_t)(((int32_t)r.off_min + delta + 1440) % 1440);
     }
-    relay_commit(&r);
+    hmi_model_set_local_relay((uint8_t)(s_active_node + 1U), &r, lv_tick_get());
+    s_rly_dirty = true;
+    s_rly_dirty_node = s_active_node;
+    if (lv_screen_active() == s_node_set) node_set_refresh();
+    /* Tu dong gui RLYSET sau 450ms ngung bam/giu -1p/+1p de tranh spam UART2/LoRa */
+    relay_schedule_auto_commit();
 }
 
 static void relay_cut_cb(lv_event_t *event)
@@ -1720,6 +1818,17 @@ static void home_refresh(void)
         /* Badge N01..N04 nen sang tuong phan cuc cao */
         style_box(s_home_badges[i], acc, acc, 0, 4);
         set_txt_c(s_home_badge_lbls[i], model.dark_theme ? lv_color_black() : lv_color_white());
+
+        /* LED bao trang thai Den doc lap (Vang = BAT, Xam = TAT, Do = NGAT QT) */
+        if (!connected) {
+            style_box(s_home_lamp_dots[i], p->track, p->muted, 1, 5);
+        } else if (nd->relay.tripped) {
+            style_box(s_home_lamp_dots[i], p->red, lv_color_white(), 1, 5);
+        } else if (nd->relay.actual_on) {
+            style_box(s_home_lamp_dots[i], lv_color_hex(0xFACC15), p->amber, 1, 5);
+        } else {
+            style_box(s_home_lamp_dots[i], p->track, p->muted, 1, 5);
+        }
 
         char rssi_s[16];
         if (nd->has_rf && connected) snprintf(rssi_s, sizeof(rssi_s), "%d", (int)nd->rssi);
@@ -1922,27 +2031,50 @@ static void detail_refresh(void)
     }
 
     const hmi_relay_t *r = &nd->relay;
-    const char *lamp_txt =
-        r->tripped ? "Đèn: NGẮT QT!" :
-        (r->mode == HMI_RELAY_AUTO) ? (r->actual_on ? "Đèn: BẬT (Hẹn)" : "Đèn: TẮT (Hẹn)") :
-        ((r->actual_on || r->mode == HMI_RELAY_ON) ? "Đèn: BẬT" : "Đèn: TẮT");
-
-    char diag[96];
+    char diag[64];
     struct tm now_tm = {0};
     if (hmi_model_get_local_time(&now_tm)) {
-        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %us \xE2\x80\xA2 %s \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
                  nd->has_rf ? (int)nd->rssi : 0,
-                 (unsigned)l->period_s,
-                 lamp_txt,
                  now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
                  now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
     } else {
-        snprintf(diag, sizeof(diag), "RSSI: %ddBm \xE2\x80\xA2 %us \xE2\x80\xA2 %s",
+        snprintf(diag, sizeof(diag), "RSSI: %ddBm \xE2\x80\xA2 %us",
                  nd->has_rf ? (int)nd->rssi : 0,
-                 (unsigned)l->period_s,
-                 lamp_txt);
+                 (unsigned)l->period_s);
     }
     lv_label_set_text(s_detail_diag, diag);
+
+    lv_color_t lp_bg = p->card;
+    lv_color_t lp_bd = p->divider;
+    lv_color_t lp_dot = p->muted;
+    lv_color_t lp_fg = p->muted;
+    const char *lp_txt = "ĐÈN: --";
+    if (connected) {
+        if (r->tripped) {
+            lp_bg = p->red;
+            lp_bd = p->red;
+            lp_dot = lv_color_white();
+            lp_fg = lv_color_white();
+            lp_txt = "NGẮT QT";
+        } else if (r->actual_on) {
+            lp_bg = p->green_bg;
+            lp_bd = p->green;
+            lp_dot = p->green;
+            lp_fg = p->green;
+            lp_txt = "ĐÈN BẬT";
+        } else {
+            lp_bg = p->card;
+            lp_bd = p->divider;
+            lp_dot = p->muted;
+            lp_fg = p->sub;
+            lp_txt = "ĐÈN TẮT";
+        }
+    }
+    style_box(s_detail_lamp_pill, lp_bg, lp_bd, 1, 5);
+    style_box(s_detail_lamp_dot, lp_dot, lp_dot, 0, 4);
+    lv_label_set_text(s_detail_lamp_lbl, lp_txt);
+    set_txt_c(s_detail_lamp_lbl, lp_fg);
 
     const char *sensor_err_txt =
         ((nd->status & HMI_ST_PZEM_ERR) && (nd->status & HMI_ST_DHT_ERR)) ? "LỖI CB PZEM + DHT11" :
@@ -2233,12 +2365,34 @@ static void net_set_refresh(void)
                       model.demo_mode ? p->amber : p->divider,
                       model.demo_mode ? p->amber : p->muted);
 
-    const uint8_t levels[3] = {30U, 60U, 100U};
-    for (uint32_t i = 0; i < 3; ++i) {
-        const bool act = (model.brightness_pct == levels[i]);
-        if (act) style_solid_btn(s_net_bl_btns[i], p->primary, p->primary_txt);
-        else style_outline_btn(s_net_bl_btns[i], p->btn_bg, p->btn_border, p->text);
+    /* Thanh keo do sang man hinh (10% - 100%) */
+    lv_obj_set_style_bg_color(s_net_bl_slider, p->track, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(s_net_bl_slider, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_color(s_net_bl_slider, p->border, LV_PART_MAIN);
+    lv_obj_set_style_border_width(s_net_bl_slider, 1, LV_PART_MAIN);
+    lv_obj_set_style_radius(s_net_bl_slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+
+    lv_obj_set_style_bg_color(s_net_bl_slider, p->primary, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(s_net_bl_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_obj_set_style_radius(s_net_bl_slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+
+    lv_obj_set_style_bg_color(s_net_bl_slider, lv_color_white(), LV_PART_KNOB);
+    lv_obj_set_style_bg_opa(s_net_bl_slider, LV_OPA_COVER, LV_PART_KNOB);
+    lv_obj_set_style_border_color(s_net_bl_slider, p->primary, LV_PART_KNOB);
+    lv_obj_set_style_border_width(s_net_bl_slider, 3, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_net_bl_slider, 5, LV_PART_KNOB);
+    lv_obj_set_style_radius(s_net_bl_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
+
+    uint8_t bl_pct = model.brightness_pct;
+    if (bl_pct < 10U) bl_pct = 10U;
+    if (bl_pct > 100U) bl_pct = 100U;
+    if (!lv_obj_has_state(s_net_bl_slider, LV_STATE_PRESSED)) {
+        lv_slider_set_value(s_net_bl_slider, (int32_t)bl_pct, LV_ANIM_OFF);
+        char bl_buf[8];
+        snprintf(bl_buf, sizeof(bl_buf), "%u%%", (unsigned)bl_pct);
+        lv_label_set_text(s_net_bl_val_lbl, bl_buf);
     }
+    set_txt_c(s_net_bl_val_lbl, p->primary);
     if (!lv_obj_is_hidden(s_scan_panel)) {
         wifi_scan_refresh();
     }
@@ -2672,28 +2826,88 @@ static void energy_refresh(void)
     lv_label_set_text(s_eng_stat_subs[2], ss);
 }
 
+/* Chi cap nhat dung nhan dong ho khi giay tang (khong ve lai 40 widget card/tile thua moi giay) */
+static void ui_clock_only_refresh(lv_obj_t *active)
+{
+    static hmi_model_t sm;
+    hmi_model_get_snapshot(&sm);
+    struct tm now_tm = {0};
+    if (!hmi_model_get_local_time(&now_tm)) {
+        return;
+    }
+
+    if (active == s_home) {
+        char top_txt[64];
+        if (sm.net.state == HMI_NET_GW_LOST) {
+            snprintf(top_txt, sizeof(top_txt), "MẤT GW \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+                     now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                     now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        } else {
+            const char *net_tag =
+                (sm.net.state == HMI_NET_WIFI_OK) ? (sm.net.mqtt_ok ? "Wi-Fi\xE2\x80\xA2MQ" : "Wi-Fi") :
+                (sm.net.state == HMI_NET_4G_OK)   ? (sm.net.mqtt_ok ? "4G\xE2\x80\xA2MQ" : "4G") :
+                (sm.net.state == HMI_NET_OFFLINE_LOCAL) ? "Nội bộ" :
+                (sm.net.state == HMI_NET_MQTT_ERR)      ? "Lỗi MQ" :
+                                                          "Đang nối";
+            snprintf(top_txt, sizeof(top_txt), "%s \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+                     net_tag,
+                     now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                     now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        }
+        lv_label_set_text(s_home_status, top_txt);
+    } else if (active == s_detail) {
+        const hmi_node_t *nd = &sm.nodes[s_active_node];
+        char diag[64];
+        snprintf(diag, sizeof(diag), "RSSI:%d \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+                 nd->has_rf ? (int)nd->rssi : 0,
+                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        lv_label_set_text(s_detail_diag, diag);
+    } else if (active == s_node_set && s_node_set_page == 1U) {
+        char hdr_buf[48];
+        snprintf(hdr_buf, sizeof(hdr_buf), "ĐÈN \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d",
+                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                 now_tm.tm_hour, now_tm.tm_min);
+        lv_label_set_text(s_rly_title, hdr_buf);
+    } else if (active == s_net_set) {
+        char line2[96];
+        snprintf(line2, sizeof(line2), "MQTT: %s \xE2\x80\xA2 Giờ: %02d/%02d/%04d %02d:%02d:%02d",
+                 sm.net.mqtt_ok ? "OK" : (sm.net.mqtt_en ? "Chờ" : "Tắt"),
+                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        lv_label_set_text(s_net_info_line2, line2);
+    } else if (active == s_gw_info) {
+        char diag[96];
+        snprintf(diag, sizeof(diag), "Mạng: %s \xE2\x80\xA2 DHT:%us \xE2\x80\xA2 %02d/%02d/%04d %02d:%02d:%02d",
+                 hmi_net_mode_label(sm.net.mode), (unsigned)sm.gw_env.limits.period_s,
+                 now_tm.tm_mday, now_tm.tm_mon + 1, now_tm.tm_year + 1900,
+                 now_tm.tm_hour, now_tm.tm_min, now_tm.tm_sec);
+        lv_label_set_text(s_gw_diag, diag);
+    }
+}
+
 static void ui_refresh_cb(lv_timer_t *timer)
 {
     static uint32_t s_last_rev = 0U;
     static lv_obj_t *s_last_screen = NULL;
     static uint8_t s_last_node = 0xFFU;
     static time_t s_last_clock_sec = 0;
+    static hmi_model_t s_ss_model;
     (void)timer;
 
     /* Tu dong giam sang man hinh (Screen Saver): 2 phut khong cham -> ha 15%, cham vao sang lai ngay */
     {
-        hmi_model_t sm;
-        hmi_model_get_snapshot(&sm);
+        hmi_model_get_snapshot(&s_ss_model);
         const uint32_t idle_ms = lv_display_get_inactive_time(NULL);
-        const bool keep_awake = sm.net.gw_buzzer_sounding || !lv_obj_is_hidden(s_cal_panel);
+        const bool keep_awake = s_ss_model.net.gw_buzzer_sounding || !lv_obj_is_hidden(s_cal_panel);
         if (!s_screen_dimmed && !keep_awake && idle_ms >= UI_SCREEN_DIM_MS) {
             s_screen_dimmed = true;
-            if (sm.brightness_pct > UI_SCREEN_DIM_PCT) {
+            if (s_ss_model.brightness_pct > UI_SCREEN_DIM_PCT) {
                 bsp_lcd_set_brightness(UI_SCREEN_DIM_PCT);
             }
         } else if (s_screen_dimmed && (keep_awake || idle_ms < UI_SCREEN_DIM_MS)) {
             s_screen_dimmed = false;
-            bsp_lcd_set_brightness(sm.brightness_pct);
+            bsp_lcd_set_brightness(s_ss_model.brightness_pct);
         }
     }
 
@@ -2720,8 +2934,13 @@ static void ui_refresh_cb(lv_timer_t *timer)
         }
     }
 
-    if (!save_banner_expired && !gw_save_expired && !clock_ticked &&
-        rev == s_last_rev && active == s_last_screen && s_active_node == s_last_node) {
+    const bool full_dirty = save_banner_expired || gw_save_expired ||
+                            (rev != s_last_rev) || (active != s_last_screen) ||
+                            (s_active_node != s_last_node);
+    if (!full_dirty) {
+        if (clock_ticked) {
+            ui_clock_only_refresh(active);
+        }
         return;
     }
     s_last_rev = rev;
@@ -2791,13 +3010,16 @@ static void build_home(void)
         lv_obj_set_style_text_font(s_home_badge_lbls[i], &lv_font_montserrat_14, LV_PART_MAIN);
         lv_obj_center(s_home_badge_lbls[i]);
 
+        s_home_lamp_dots[i] = make_panel(card, 40, 10, 9, 9, 5);
+        lv_obj_set_clickable(s_home_lamp_dots[i], false);
+
         s_home_rssi[i] = lv_label_create(card);
-        lv_obj_set_pos(s_home_rssi[i], 39, 7);
-        lv_obj_set_width(s_home_rssi[i], 32);
-        lv_obj_set_style_text_font(s_home_rssi[i], &lv_font_montserrat_14, LV_PART_MAIN);
+        lv_obj_set_pos(s_home_rssi[i], 50, 8);
+        lv_obj_set_width(s_home_rssi[i], 23);
+        lv_obj_set_style_text_font(s_home_rssi[i], &lv_font_montserrat_12, LV_PART_MAIN);
         lv_obj_set_clickable(s_home_rssi[i], false);
 
-        s_home_st_dots[i] = make_panel(card, 73, 10, 9, 9, 5);
+        s_home_st_dots[i] = make_panel(card, 74, 10, 9, 9, 5);
         lv_obj_set_clickable(s_home_st_dots[i], false);
 
         s_home_st_pills[i] = make_panel(card, 85, 6, 64, 17, 5);
@@ -2907,10 +3129,23 @@ static void detail_build(void)
     }
 
     s_detail_diag = lv_label_create(s_detail);
-    lv_obj_set_pos(s_detail_diag, 8, 192);
-    lv_obj_set_width(s_detail_diag, 304);
+    lv_obj_set_pos(s_detail_diag, 6, 193);
+    lv_obj_set_width(s_detail_diag, 214);
     lv_label_set_long_mode(s_detail_diag, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_font(s_detail_diag, &ui_font_vn_12, LV_PART_MAIN);
+
+    s_detail_lamp_pill = make_panel(s_detail, 222, 190, 94, 19, 5);
+    lv_obj_set_clickable(s_detail_lamp_pill, true);
+    lv_obj_add_event_cb(s_detail_lamp_pill, open_node_lamp_set_cb, LV_EVENT_CLICKED, NULL);
+    s_detail_lamp_dot = make_panel(s_detail_lamp_pill, 6, 5, 8, 8, 4);
+    lv_obj_set_clickable(s_detail_lamp_dot, false);
+    s_detail_lamp_lbl = lv_label_create(s_detail_lamp_pill);
+    lv_obj_set_pos(s_detail_lamp_lbl, 17, 2);
+    lv_obj_set_width(s_detail_lamp_lbl, 73);
+    lv_label_set_long_mode(s_detail_lamp_lbl, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_detail_lamp_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_detail_lamp_lbl, &ui_font_vn_12, LV_PART_MAIN);
+    lv_obj_set_clickable(s_detail_lamp_lbl, false);
 
     s_detail_alert_box = make_panel(s_detail, 4, 211, 312, 26, 6);
     lv_obj_set_clickable(s_detail_alert_box, true);
@@ -3027,7 +3262,7 @@ static void node_set_build(void)
         lv_obj_add_event_cb(s_rly_mode_btns[i], relay_mode_cb, LV_EVENT_CLICKED, (void *)(intptr_t)mvals[i]);
     }
 
-    /* 2 dong chinh gio bat / tat den (buoc 30 phut) */
+    /* 2 dong chinh gio bat / tat den (buoc tung phut: -1p / +1p, ho tro nhan giu) */
     const char *snames[2] = {"Giờ bật đèn", "Giờ tắt đèn"};
     const intptr_t mcodes[2] = {-1, -2};
     const intptr_t pcodes[2] = { 1,  2};
@@ -3042,8 +3277,9 @@ static void node_set_build(void)
         lv_obj_set_width(s_rly_sched_names[i], 128);
         lv_obj_set_style_text_font(s_rly_sched_names[i], &ui_font_vn_14, LV_PART_MAIN);
 
-        s_rly_sched_minus[i] = make_btn(s_rly_sched_rows[i], "-30p", 140, 4, 44, 28, &ui_font_vn_12);
-        lv_obj_add_event_cb(s_rly_sched_minus[i], relay_sched_step_cb, LV_EVENT_CLICKED, (void *)mcodes[i]);
+        s_rly_sched_minus[i] = make_btn(s_rly_sched_rows[i], "-1p", 140, 4, 44, 28, &ui_font_vn_12);
+        lv_obj_add_event_cb(s_rly_sched_minus[i], relay_sched_step_cb, LV_EVENT_SHORT_CLICKED, (void *)mcodes[i]);
+        lv_obj_add_event_cb(s_rly_sched_minus[i], relay_sched_step_cb, LV_EVENT_LONG_PRESSED_REPEAT, (void *)mcodes[i]);
 
         s_rly_sched_vals[i] = lv_label_create(s_rly_sched_rows[i]);
         lv_label_set_text(s_rly_sched_vals[i], "18:00");
@@ -3052,8 +3288,9 @@ static void node_set_build(void)
         lv_obj_set_style_text_align(s_rly_sched_vals[i], LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
         lv_obj_set_style_text_font(s_rly_sched_vals[i], &lv_font_montserrat_20, LV_PART_MAIN);
 
-        s_rly_sched_plus[i] = make_btn(s_rly_sched_rows[i], "+30p", 260, 4, 44, 28, &ui_font_vn_12);
-        lv_obj_add_event_cb(s_rly_sched_plus[i], relay_sched_step_cb, LV_EVENT_CLICKED, (void *)pcodes[i]);
+        s_rly_sched_plus[i] = make_btn(s_rly_sched_rows[i], "+1p", 260, 4, 44, 28, &ui_font_vn_12);
+        lv_obj_add_event_cb(s_rly_sched_plus[i], relay_sched_step_cb, LV_EVENT_SHORT_CLICKED, (void *)pcodes[i]);
+        lv_obj_add_event_cb(s_rly_sched_plus[i], relay_sched_step_cb, LV_EVENT_LONG_PRESSED_REPEAT, (void *)pcodes[i]);
     }
 
     /* Bao ve tu ngat qua tai + Nut mo khoa / gui lai */
@@ -3134,24 +3371,29 @@ static void net_set_build(void)
     s_net_demo_btn = make_btn(s_net_set, "DEMO: TẮT", 214, 147, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_demo_btn, demo_cb, LV_EVENT_CLICKED, NULL);
 
-    /* Brightness & Touch Calibration card */
+    /* Brightness slider (10%-100%) & Touch Calibration card */
     s_net_bl_card = make_panel(s_net_set, 4, 184, 312, 50, 6);
     s_net_bl_title = lv_label_create(s_net_bl_card);
     lv_label_set_text(s_net_bl_title, "SÁNG");
     lv_obj_set_pos(s_net_bl_title, 6, 16);
     lv_obj_set_style_text_font(s_net_bl_title, &ui_font_vn_14, LV_PART_MAIN);
-    const uint8_t levels[3] = {30U, 60U, 100U};
-    const int32_t bl_x[3] = {48, 96, 144};
-    const int32_t bl_w[3] = {44, 44, 52};
-    for (uint32_t i = 0; i < 3; ++i) {
-        char text[8];
-        snprintf(text, sizeof(text), "%u%%", (unsigned)levels[i]);
-        s_net_bl_btns[i] = make_btn(s_net_bl_card, text, bl_x[i],
-                                    10, bl_w[i], 30, &lv_font_montserrat_14);
-        lv_obj_add_event_cb(s_net_bl_btns[i], brightness_cb, LV_EVENT_CLICKED,
-                            (void *)(intptr_t)levels[i]);
-    }
-    s_net_cal_btn = make_btn(s_net_bl_card, "CẢM ỨNG", 202, 10, 104, 30, &ui_font_vn_14);
+
+    s_net_bl_slider = lv_slider_create(s_net_bl_card);
+    lv_slider_set_range(s_net_bl_slider, 10, 100);
+    lv_obj_set_pos(s_net_bl_slider, 52, 19);
+    lv_obj_set_size(s_net_bl_slider, 96, 12);
+    lv_obj_set_ext_click_area(s_net_bl_slider, 10);
+    lv_obj_add_event_cb(s_net_bl_slider, brightness_slider_cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_net_bl_slider, brightness_release_cb, LV_EVENT_RELEASED, NULL);
+
+    s_net_bl_val_lbl = lv_label_create(s_net_bl_card);
+    lv_label_set_text(s_net_bl_val_lbl, "100%");
+    lv_obj_set_pos(s_net_bl_val_lbl, 163, 17);
+    lv_obj_set_width(s_net_bl_val_lbl, 38);
+    lv_obj_set_style_text_align(s_net_bl_val_lbl, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_font(s_net_bl_val_lbl, &lv_font_montserrat_14, LV_PART_MAIN);
+
+    s_net_cal_btn = make_btn(s_net_bl_card, "CẢM ỨNG", 204, 10, 102, 30, &ui_font_vn_14);
     lv_obj_add_event_cb(s_net_cal_btn, open_touch_cal_cb, LV_EVENT_CLICKED, NULL);
 
     /* Fullscreen 4-Corner Touch Calibration Overlay on top layer (works over any screen) */
@@ -3657,6 +3899,9 @@ static void build_ui(void)
 void ui_hmi_init(lv_display_t *disp)
 {
     (void)disp;
+    hmi_model_t model;
+    hmi_model_get_snapshot(&model);
+    bsp_lcd_set_brightness(model.brightness_pct);
     build_ui();
     lv_screen_load(s_home);
     if (!bsp_touch_is_calibrated()) {
