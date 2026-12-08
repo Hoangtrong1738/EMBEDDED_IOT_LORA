@@ -45,6 +45,7 @@ typedef enum {
     PUB_KIND_GW_ENV,
     PUB_KIND_GW_ENV_CFG,
     PUB_KIND_ALARM_CLEAR,
+    PUB_KIND_GW_ENERGY,
 } pub_kind_t;
 
 typedef struct {
@@ -76,6 +77,7 @@ static char s_wifi_ssid[33] = {0};
 static char s_wifi_pass[65] = {0};
 static char s_wifi_ip[24] = "0.0.0.0";
 static char s_g4_ip[24] = "0.0.0.0";
+static char s_energy_json[440] = {0};
 static bool s_wifi_started = false;
 static bool s_wifi_connecting = false;
 static bool s_wifi_reconnect_req = false;
@@ -1002,6 +1004,14 @@ static bool format_pub_item(const mqtt_pub_msg_t *m, char *topic, size_t topic_c
                  m->src[0] ? m->src : "hmi");
         *out_retain = false;
         return true;
+    } else if (m->kind == PUB_KIND_GW_ENERGY) {
+        snprintf(topic, topic_cap, "%s/gateway/energy", GW_MQTT_TOPIC_PREFIX);
+        lock_net();
+        strlcpy(payload, s_energy_json, pay_cap);
+        unlock_net();
+        if (payload[0] == '\0') return false;
+        *out_retain = true;
+        return true;
     }
     return false;
 }
@@ -1578,5 +1588,17 @@ void gw_net_publish_alarm_clear(uint8_t src, const char *origin)
     m.kind = PUB_KIND_ALARM_CLEAR;
     m.node_id = src;
     strlcpy(m.src, (origin && origin[0]) ? origin : "hmi", sizeof(m.src));
+    (void)xQueueSend(s_pub_queue, &m, 0);
+}
+
+void gw_net_publish_gw_energy(const char *json_payload)
+{
+    if (json_payload == NULL || json_payload[0] == '\0' || s_pub_queue == NULL) return;
+    lock_net();
+    strlcpy(s_energy_json, json_payload, sizeof(s_energy_json));
+    unlock_net();
+    mqtt_pub_msg_t m;
+    memset(&m, 0, sizeof(m));
+    m.kind = PUB_KIND_GW_ENERGY;
     (void)xQueueSend(s_pub_queue, &m, 0);
 }

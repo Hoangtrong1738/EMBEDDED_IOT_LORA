@@ -278,6 +278,22 @@ bool hmi_proto_process_line(const char *line, uint32_t t_ms)
         return true;
     }
 
+    /* KWH,<idx>,<yyyymmdd>,<wh1>,<wh2>,<wh3>,<wh4> */
+    if (strcmp(f[0], "KWH") == 0 && n >= 7) {
+        const uint8_t idx = (uint8_t)strtoul(f[1], NULL, 10);
+        const uint32_t ymd = (uint32_t)strtoul(f[2], NULL, 10);
+        uint32_t wh[HMI_NODE_COUNT];
+        for (uint8_t i = 0; i < HMI_NODE_COUNT; ++i) {
+            wh[i] = (uint32_t)strtoul(f[3 + i], NULL, 10);
+        }
+        ESP_LOGD(TAG, "GW KWH[%u] %lu: %lu/%lu/%lu/%lu Wh",
+                 (unsigned)idx, (unsigned long)ymd,
+                 (unsigned long)wh[0], (unsigned long)wh[1],
+                 (unsigned long)wh[2], (unsigned long)wh[3]);
+        hmi_model_apply_kwh(idx, ymd, wh, t_ms);
+        return true;
+    }
+
     /* LIM,<id>,<per>,<v>,<ax10>,<w>,<t>,<h>,<en_mask>,<bz_n>,<bz_g> */
     if (strcmp(f[0], "LIM") == 0 && n >= 11) {
         const uint8_t id = (uint8_t)strtoul(f[1], NULL, 10);

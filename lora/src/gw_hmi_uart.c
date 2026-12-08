@@ -191,6 +191,17 @@ esp_err_t gw_hmi_send_time(int64_t epoch_sec)
     return send_line(buf);
 }
 
+esp_err_t gw_hmi_send_kwh(uint8_t idx, uint32_t ymd, const uint32_t wh[GW_NODE_COUNT])
+{
+    if (wh == NULL || idx >= 7U) return ESP_ERR_INVALID_ARG;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "KWH,%u,%lu,%lu,%lu,%lu,%lu",
+             (unsigned)idx, (unsigned long)ymd,
+             (unsigned long)wh[0], (unsigned long)wh[1],
+             (unsigned long)wh[2], (unsigned long)wh[3]);
+    return send_line(buf);
+}
+
 esp_err_t gw_hmi_send_off(uint8_t node_id)
 {
     if (!gw_node_id_valid(node_id)) return ESP_ERR_INVALID_ARG;

@@ -18,3 +18,10 @@ lora_stm32_pzem/build/
 video/
 *.mp4
 *.zip
+
+build/
+*.o
+*.elf
+*.bin
+*.hex
+*.map

@@ -44,3 +44,4 @@ void gw_net_publish_gw_state(const char *src);
 void gw_net_publish_gw_env(int16_t temp_x10, uint16_t hum_pct, bool dht_ok, uint8_t alarm_mask);
 void gw_net_publish_gw_env_config(const gw_env_limits_t *lim, const char *src);
 void gw_net_publish_alarm_clear(uint8_t src, const char *origin);
+void gw_net_publish_gw_energy(const char *json_payload);

@@ -1,0 +1,2783 @@
+<!DOCTYPE html>
+<html lang="vi" translate="no" class="notranslate">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SCADA 3D Siêu Công Viên Đô Thị · High-Detail No1–No36</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #070d1f; color: #0f172a; user-select: none;
+    }
+    #scene-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    /* Clean, non-overflowing Top Bar */
+    .topbar {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 8px; pointer-events: none; z-index: 20;
+    }
+    .tb-col {
+      display: flex; flex-direction: column; gap: 5px;
+      pointer-events: none; flex: 1; min-width: 0;
+    }
+    .tb-group {
+      display: flex; align-items: center; gap: 5px;
+      pointer-events: auto; flex-wrap: wrap;
+    }
+    .tb-btn {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: rgba(15, 23, 42, 0.78); color: #f1f5f9;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 7px; padding: 5px 9px;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(10px); transition: 0.15s ease;
+      white-space: nowrap;
+    }
+    .tb-btn:hover { background: rgba(30, 41, 59, 0.94); border-color: #38bdf8; color: #fff; }
+    .tb-btn.active { background: #0284c7; color: #ffffff; border-color: #38bdf8; }
+    .tb-btn.real-cam { background: rgba(22, 163, 74, 0.88); color: #ffffff; border-color: #4ade80; }
+    .tb-btn.danger { background: rgba(220, 38, 38, 0.88); color: #ffffff; border-color: #f87171; }
+
+    /* Compact Right HUD Panel (never clips on 1280px+) */
+    .hud-panel {
+      pointer-events: auto; flex-shrink: 0;
+      width: 256px;
+      background: rgba(10, 17, 34, 0.84); color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 11px; padding: 9px 11px;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+      backdrop-filter: blur(12px);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; font-weight: 800; }
+    .ws-pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 700; color: #cbd5e1; }
+    .ws-dot { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; }
+    .ws-dot.ok { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .hud-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .hs-box {
+      background: rgba(30, 41, 59, 0.78); border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 7px; padding: 4px 5px; text-align: center;
+    }
+    .hs-lbl { font-size: 9px; color: #94a3b8; font-weight: 700; }
+    .hs-val { font-size: 12px; font-weight: 800; font-family: ui-monospace, monospace; margin-top: 1px; color: #38bdf8; }
+    .hs-val.save { color: #4ade80; }
+    .hs-val.warn { color: #fbbf24; }
+    .hud-phase {
+      font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 6px;
+      background: rgba(56, 189, 248, 0.14); color: #7dd3fc; text-align: center;
+    }
+    .hud-phase.eco { background: rgba(34, 197, 94, 0.18); color: #86efac; }
+    .hud-phase.peak { background: rgba(245, 158, 11, 0.18); color: #fde68a; }
+    .hud-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .hp-btn {
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(30, 41, 59, 0.9); color: #e2e8f0;
+      border-radius: 5px; padding: 4px 2px; font-size: 9.5px; font-weight: 700;
+      cursor: pointer; text-align: center;
+    }
+    .hp-btn:hover { border-color: #38bdf8; color: #38bdf8; }
+
+    /* Multi-select bar */
+    .batch-bar {
+      position: fixed; top: 80px; left: 10px; z-index: 20;
+      display: none; align-items: center; gap: 5px; flex-wrap: wrap;
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc;
+      border: 1px solid rgba(56, 189, 248, 0.5);
+      border-radius: 9px; padding: 6px 10px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.34);
+      font-size: 11px; font-weight: 700;
+    }
+    .batch-bar.show { display: flex; }
+    .batch-btn { border: none; border-radius: 5px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer; }
+    .b-on { background: #16a34a; color: #fff; }
+    .b-off { background: #475569; color: #fff; }
+    .b-dim { background: #0284c7; color: #fff; }
+
+    /* Sleek Bottom Time Slider */
+    .timebar {
+      position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%);
+      width: min(680px, calc(100vw - 24px)); z-index: 20;
+      background: rgba(10, 17, 34, 0.84); color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 999px; padding: 6px 14px;
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+      backdrop-filter: blur(12px);
+    }
+    .play-btn {
+      width: 28px; height: 28px; border-radius: 50%; border: none;
+      background: #0284c7; color: #fff; font-weight: 800; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 11px;
+    }
+    .time-slider { flex: 1; accent-color: #38bdf8; cursor: pointer; height: 5px; }
+    .time-readout { font-family: ui-monospace, monospace; font-size: 13.5px; font-weight: 800; min-width: 48px; text-align: right; color: #38bdf8; }
+    .rtc-tag { font-size: 11px; color: #94a3b8; white-space: nowrap; font-weight: 700; }
+
+    /* Ultra-clean Micro Lamp Pins (never clutter the 3D view!) */
+    .lamp-anchor { position: relative; pointer-events: auto; }
+    .lamp-pin {
+      display: inline-flex; align-items: center; gap: 3px;
+      background: rgba(15, 23, 42, 0.72); color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 999px; padding: 1.5px 5.5px;
+      font-size: 9px; font-weight: 800; font-family: ui-monospace, monospace;
+      cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+      transform: translate(-50%, -100%);
+      transition: transform 0.12s, background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    .lamp-pin:hover { transform: translate(-50%, -115%) scale(1.22); background: #0f172a; color: #fff; z-index: 40; }
+    .lamp-pin.hidden-lbl { opacity: 0; pointer-events: none; }
+    .lamp-pin.is-real {
+      background: rgba(20, 83, 45, 0.92); color: #dcfce7;
+      border: 1.5px solid #4ade80; padding: 2px 6.5px; font-size: 9.5px;
+    }
+    .lamp-pin.is-on {
+      background: rgba(255, 251, 235, 0.92); color: #78350f;
+      border-color: #f59e0b;
+    }
+    .lamp-pin.is-real.is-on {
+      background: #16a34a; color: #ffffff;
+      border-color: #bbf7d0; box-shadow: 0 0 8px rgba(34, 197, 94, 0.65);
+    }
+    .lamp-pin.is-tripped { background: #dc2626; color: #ffffff; border-color: #fca5a5; animation: pulseTrip 1s infinite; }
+    .lamp-pin.is-selected { background: #0284c7 !important; color: #ffffff !important; border-color: #7dd3fc !important; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.55); }
+    @keyframes pulseTrip {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.8); }
+      50% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+    }
+    .pin-dot { width: 5px; height: 5px; border-radius: 50%; background: #64748b; }
+    .lamp-pin.is-on .pin-dot { background: #f59e0b; }
+    .lamp-pin.is-real .pin-dot { background: #86efac; }
+    .lamp-pin.is-tripped .pin-dot { background: #ffffff; }
+
+    /* Single Floating Popup (never overlaps another!) */
+    .lamp-popup {
+      position: absolute; left: 0; bottom: 22px;
+      transform: translateX(-50%); width: 214px;
+      background: rgba(255, 255, 255, 0.97); color: #0f172a;
+      border: 1px solid rgba(15, 23, 42, 0.16);
+      border-radius: 10px; padding: 9px 11px;
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+      display: none; flex-direction: column; gap: 5px; z-index: 45;
+    }
+    .lamp-popup.open { display: flex; }
+    .lamp-popup.real-card { border: 2px solid #16a34a; }
+    .lamp-popup.tripped { border: 2px solid #ef4444; }
+    .lp-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; font-weight: 800; color: #0f172a; }
+    .lp-badge { font-size: 9px; font-weight: 800; padding: 1.5px 6px; border-radius: 999px; margin-left: 4px; }
+    .lp-badge.real { background: rgba(22, 163, 74, 0.15); color: #15803d; border: 1px solid rgba(22, 163, 74, 0.4); }
+    .lp-badge.virt { background: rgba(100, 116, 139, 0.14); color: #475569; border: 1px solid rgba(100, 116, 139, 0.3); }
+    .lp-close { border: none; background: transparent; color: #94a3b8; font-size: 14px; font-weight: 800; cursor: pointer; line-height: 1; }
+    .lp-zone { font-size: 10px; color: #64748b; font-weight: 600; margin-top: -2px; }
+    .lp-row { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #475569; }
+    .lp-sim { color: #2563eb; font-weight: 700; }
+    .lp-val { font-weight: 800; color: #0f172a; }
+    .lp-val.on { color: #d97706; }
+    .lp-val.trip { color: #dc2626; }
+    .lp-controls { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+    .lp-toggle { flex: 1; border: none; border-radius: 6px; padding: 5px 6px; font-size: 11px; font-weight: 800; cursor: pointer; }
+    .lp-toggle.on { background: #16a34a; color: #fff; }
+    .lp-toggle.off { background: #e2e8f0; color: #334155; }
+    .lp-toggle.trip { background: #dc2626; color: #fff; }
+    .lp-detail {
+      border-top: 1px solid #e2e8f0; padding-top: 5px; margin-top: 2px;
+      text-align: center; font-size: 11px; font-weight: 800;
+      color: #0284c7; cursor: pointer; background: transparent; border-left: none; border-right: none; border-bottom: none;
+    }
+    .lp-detail:hover { text-decoration: underline; }
+
+    /* Compact Gateway Badge */
+    .gw-pin {
+      background: rgba(10, 17, 34, 0.9); color: #f8fafc;
+      border: 1.5px solid #22c55e; border-radius: 999px;
+      padding: 3px 9px; font-size: 10px; font-weight: 800;
+      display: inline-flex; align-items: center; gap: 5px;
+      transform: translate(-50%, -100%);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45); white-space: nowrap;
+      pointer-events: none;
+    }
+    .gw-pin-dot { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+
+    /* Detail Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.56);
+      display: none; align-items: center; justify-content: center;
+      z-index: 60; backdrop-filter: blur(4px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: min(410px, calc(100vw - 24px));
+      background: #ffffff; color: #0f172a;
+      border-radius: 14px; padding: 18px;
+      box-shadow: 0 20px 44px rgba(15, 23, 42, 0.42);
+      display: flex; flex-direction: column; gap: 11px;
+    }
+    .mc-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
+    .mc-title { font-size: 16px; font-weight: 800; }
+    .mc-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .mc-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .mc-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 9px; padding: 9px 11px; }
+    .mc-lbl { font-size: 11px; color: #64748b; font-weight: 700; }
+    .mc-val { font-size: 15px; font-weight: 800; font-family: ui-monospace, monospace; margin-top: 2px; }
+    .mc-actions { display: flex; gap: 8px; }
+    .mc-btn { flex: 1; border: none; border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 800; cursor: pointer; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.168.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.168.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="scene-container"></div>
+
+  <!-- Top Controls (clean glass style, never overflows) -->
+  <div class="topbar">
+    <div class="tb-col">
+      <div class="tb-group">
+        <button type="button" class="tb-btn" id="btn-orbit">⟳ Bay quanh</button>
+        <button type="button" class="tb-btn" id="btn-toggle-pins">🏷 Ẩn nhãn</button>
+        <button type="button" class="tb-btn" id="btn-multi">☑ Chọn nhiều</button>
+        <button type="button" class="tb-btn" id="btn-auto-rtc">🕒 Lịch RTC</button>
+        <button type="button" class="tb-btn danger" id="btn-sim-trip" title="Mô phỏng STM32 tự ngắt Relay PB12 khi quá tải">⚡ Quá tải No2</button>
+      </div>
+      <div class="tb-group">
+        <button type="button" class="tb-btn" data-cam="all">🗺 Toàn cảnh</button>
+        <button type="button" class="tb-btn" data-cam="water">💦 CV Nước</button>
+        <button type="button" class="tb-btn" data-cam="rides">🎡 Vòng quay</button>
+        <button type="button" class="tb-btn" data-cam="coaster">🎢 Tàu lượn</button>
+        <button type="button" class="tb-btn" data-cam="play">🛝 Skywalk</button>
+        <button type="button" class="tb-btn" data-cam="palace">🏛 Cung Thiếu Nhi</button>
+        <button type="button" class="tb-btn" data-cam="lake">🌊 Hồ & Cầu LED</button>
+      </div>
+    </div>
+
+    <div class="hud-panel">
+      <div class="hud-top">
+        <span>🎡 CÔNG VIÊN 45 HA</span>
+        <span class="ws-pill" title="WebSocket Node-RED (/ws/lights)">
+          <span class="ws-dot" id="ws-dot"></span>
+          <span id="ws-text">Mô phỏng</span>
+        </span>
+      </div>
+      <div class="hud-stats">
+        <div class="hs-box"><div class="hs-lbl">ĐÈN SÁNG</div><div class="hs-val warn" id="hud-lamps">0/36</div></div>
+        <div class="hs-box"><div class="hs-lbl">CÔNG SUẤT</div><div class="hs-val" id="hud-watt">0 W</div></div>
+        <div class="hs-box"><div class="hs-lbl">TIẾT KIỆM</div><div class="hs-val save" id="hud-save">0%</div></div>
+      </div>
+      <div class="hud-phase" id="hud-phase">Ban ngày · Đèn nghỉ (RTC)</div>
+      <div class="hud-presets">
+        <button type="button" class="hp-btn" data-jump="570">09:30</button>
+        <button type="button" class="hp-btn" data-jump="1095">18:15</button>
+        <button type="button" class="hp-btn" data-jump="1230">20:30</button>
+        <button type="button" class="hp-btn" data-jump="1410">23:30</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-select batch bar -->
+  <div class="batch-bar" id="batch-bar">
+    <span id="batch-count">Đã chọn: 0 cột</span>
+    <button type="button" class="batch-btn b-on" id="batch-on">BẬT</button>
+    <button type="button" class="batch-btn b-off" id="batch-off">TẮT</button>
+    <button type="button" class="batch-btn b-dim" id="batch-50">50%</button>
+    <button type="button" class="batch-btn b-off" id="batch-clear">Bỏ chọn</button>
+  </div>
+
+  <!-- Bottom Time Simulation Slider -->
+  <div class="timebar">
+    <button type="button" class="play-btn" id="btn-play" title="Chạy/Dừng mô phỏng 24h">▶</button>
+    <span class="rtc-tag">RTC nội:</span>
+    <input type="range" class="time-slider" id="time-slider" min="0" max="1439" value="1095" />
+    <span class="time-readout" id="time-readout">18:15</span>
+  </div>
+
+  <!-- Detail Modal -->
+  <div class="modal-backdrop" id="detail-modal">
+    <div class="modal-card">
+      <div class="mc-head">
+        <div>
+          <div class="mc-title" id="md-title">No1 · LoRa Node 01 (MẠCH THẬT)</div>
+          <div class="mc-sub" id="md-sub">Khu 1: Quảng trường Cổng chính · 18:00 → 05:30</div>
+        </div>
+        <button type="button" class="lp-close" id="md-close" style="font-size:18px;">✕</button>
+      </div>
+      <div class="mc-grid">
+        <div class="mc-box"><div class="mc-lbl">Điện áp (PZEM)</div><div class="mc-val" id="md-volt">221.4 V</div></div>
+        <div class="mc-box"><div class="mc-lbl">Dòng điện (PZEM)</div><div class="mc-val" id="md-amp">0.68 A</div></div>
+        <div class="mc-box"><div class="mc-lbl">Công suất (PZEM)</div><div class="mc-val" id="md-watt">150.5 W</div></div>
+        <div class="mc-box"><div class="mc-lbl">Tủ cột đèn (DHT11)</div><div class="mc-val" id="md-env">30.2°C · 68%</div></div>
+      </div>
+      <div class="mc-box">
+        <div class="mc-lbl">Mức sáng (Dimming mở rộng / Relay PB12): <b id="md-bright-lbl">100%</b></div>
+        <input type="range" min="0" max="100" step="10" value="100" id="md-bright-slider" style="width:100%;margin-top:6px;accent-color:#0284c7;" />
+      </div>
+      <div class="mc-actions">
+        <button type="button" class="mc-btn b-on" id="md-btn-on">BẬT / MỞ KHÓA</button>
+        <button type="button" class="mc-btn b-off" id="md-btn-off">TẮT ĐÈN</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+    // =========================================================
+    // 1. 36 TRỤ ĐÈN ĐỘC LẬP (No1..No36) — MÔ HÌNH 1
+    //    No1..No4 = 4 MẠCH STM32 THẬT | No5..No36 = 32 Node mở rộng
+    // =========================================================
+    const LAMP_DEFS = [
+      // Khu 1: Cổng Chính & Quảng Trường Lễ Hội
+      { id: 'No1',  realNode: 1, zone: 'Khu 1 · Cổng chính Trái',        x: -20, z: 86, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No2',  realNode: 2, zone: 'Khu 1 · Quảng trường Trái',      x: -22, z: 62, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No3',  realNode: 3, zone: 'Khu 1 · Cổng chính Phải',        x: 20,  z: 86, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No4',  realNode: 4, zone: 'Khu 1 · Quảng trường Phải',      x: 22,  z: 62, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No5',  realNode: 0, zone: 'Khu 1 · Phố Shophouse Trắng',    x: -64, z: 88, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No6',  realNode: 0, zone: 'Khu 1 · Quảng trường Cánh Buồm Tây', x: -86, z: 88, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No7',  realNode: 0, zone: 'Khu 1 · Phố Café Ngoài trời',    x: 62,  z: 88, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No8',  realNode: 0, zone: 'Khu 1 · Quảng trường Thủy Cung', x: 84,  z: 88, onMin: 1080, offMin: 330,  style: 'double' },
+      // Khu 2: Công Viên Nước & Núi Đá Thác Nước
+      { id: 'No9',  realNode: 0, zone: 'Khu 2 · Bể Tạo Sóng',            x: 56,  z: 56, onMin: 1080, offMin: 1380, style: 'flood'  },
+      { id: 'No10', realNode: 0, zone: 'Khu 2 · Mái Bạt Tam Giác',       x: 94,  z: 54, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No11', realNode: 0, zone: 'Khu 2 · Tháp Trượt Cầu Vồng',    x: 112, z: 24, onMin: 1080, offMin: 1380, style: 'flood'  },
+      { id: 'No12', realNode: 0, zone: 'Khu 2 · Dòng Sông Lười',         x: 60,  z: 18, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No13', realNode: 0, zone: 'Khu 2 · Ống Trượt Xoắn Ốc',      x: 108, z: -12,onMin: 1080, offMin: 1380, style: 'flood'  },
+      { id: 'No14', realNode: 0, zone: 'Khu 2 · Chân Núi Đá Thác Nước',  x: 60,  z: -24,onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No15', realNode: 0, zone: 'Khu 2 · Sườn Núi Đá Bắc',        x: 104, z: -50,onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No16', realNode: 0, zone: 'Khu 2 · Lối ra Đông-Bắc',        x: 78,  z: -80,onMin: 1080, offMin: 330,  style: 'double' },
+      // Khu 3: Đại Quảng Trường Giải Trí & Vòng Quay
+      { id: 'No17', realNode: 0, zone: 'Khu 3 · Rạp Xiếc Cầu Vồng',      x: -56, z: 54, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No18', realNode: 0, zone: 'Khu 3 · Đu Quay Ngựa Gỗ',        x: -98, z: 48, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No19', realNode: 0, zone: 'Khu 3 · Ga Tàu Lượn Siêu Tốc',   x: -120,z: 28, onMin: 1080, offMin: 1380, style: 'flood'  },
+      { id: 'No20', realNode: 0, zone: 'Khu 3 · Trò chơi Con Lắc',       x: -60, z: 18, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No21', realNode: 0, zone: 'Khu 3 · Lâu Đài Vòng Quay',      x: -110,z: -22,onMin: 1080, offMin: 330,  style: 'flood'  },
+      { id: 'No22', realNode: 0, zone: 'Khu 3 · Tháp Rơi Tự Do',         x: -66, z: -26,onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No23', realNode: 0, zone: 'Khu 3 · Trục Giải trí Tây',      x: -110,z: -56,onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No24', realNode: 0, zone: 'Khu 3 · Quảng trường Nhà Hát Vỏ Sò', x: -72, z: -88, onMin: 1080, offMin: 330, style: 'double' },
+      // Khu 4: Sân Chơi EPDM, Cầu Skywalk & Vườn Hoa
+      { id: 'No25', realNode: 0, zone: 'Khu 4 · Sân Chơi EPDM Tây',      x: -56, z: -64,onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No26', realNode: 0, zone: 'Khu 4 · Cầu Skywalk',            x: -24, z: -76,onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No27', realNode: 0, zone: 'Khu 4 · Nhà Vòm Trắng Dome',     x: -44, z: -88,onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No28', realNode: 0, zone: 'Khu 4 · Tháp Thiên Văn Cung Thiếu Nhi', x: 12, z: -76, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No29', realNode: 0, zone: 'Khu 4 · Quảng trường Cung Thiếu Nhi',   x: 62, z: -64, onMin: 1080, offMin: 1380, style: 'double' },
+      { id: 'No30', realNode: 0, zone: 'Khu 4 · Cổng Bắc Công Viên',     x: 0,   z: -90,onMin: 1080, offMin: 330,  style: 'double' },
+      // Khu 5: Hồ Điều Hòa, Đảo Nổi & Đường Chạy Bộ Đỏ
+      { id: 'No31', realNode: 0, zone: 'Khu 5 · Bờ Hồ Nam-Tây',          x: -36, z: 34, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No32', realNode: 0, zone: 'Khu 5 · Bờ Hồ Nam-Đông',         x: 36,  z: 34, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No33', realNode: 0, zone: 'Khu 5 · Đường Chạy Bộ Tây',      x: -44, z: -4, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No34', realNode: 0, zone: 'Khu 5 · Đầu Cầu Đi Bộ LED',      x: 42,  z: -4, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No35', realNode: 0, zone: 'Khu 5 · Sảnh Tổ Hợp Đảo Hồ',     x: 0,   z: 14, onMin: 1080, offMin: 330,  style: 'double' },
+      { id: 'No36', realNode: 0, zone: 'Khu 5 · Chòi Ngắm Hồ Bắc',       x: 0,   z: -50,onMin: 1080, offMin: 330,  style: 'double' }
+    ];
+
+    const state = {
+      minutes: 18 * 60 + 15, // Hoàng hôn vàng tím cực đẹp
+      playing: false,
+      autoRotate: false,
+      hidePins: false,
+      multiSelect: false,
+      selectedIds: new Set(),
+      openPopupId: null,     // Chỉ mở tối đa 1 popup, không bao giờ đè nhau!
+      activeModalId: null,
+      wsConnected: false,
+      lamps: {}
+    };
+
+    LAMP_DEFS.forEach((c, idx) => {
+      state.lamps[c.id] = {
+        ...c,
+        on: false, tripped: false, hwOnline: false, brightness: 0, manualOverride: false,
+        baseAmp: c.style === 'flood' ? 1.4 : 0.52,
+        volt: 220.6 + (idx % 5) * 0.35, amp: 0, watt: 0,
+        temp: 28.6 + (idx % 5) * 0.4, hum: 68 + (idx % 6)
+      };
+    });
+
+    // =========================================================
+    // 2. SCENE, RENDERER, CAMERA & SMOOTH FLY-TO CONTROLS
+    // =========================================================
+    const container = document.getElementById('scene-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x1b2442, 0.00125);
+
+    const camera = new THREE.PerspectiveCamera(43, window.innerWidth / window.innerHeight, 1, 1600);
+    camera.position.set(18, 112, 194);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    const labelRenderer = new CSS2DRenderer();
+    labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    labelRenderer.domElement.style.position = 'fixed';
+    labelRenderer.domElement.style.top = '0';
+    labelRenderer.domElement.style.left = '0';
+    labelRenderer.domElement.style.pointerEvents = 'none';
+    container.appendChild(labelRenderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI / 2.08;
+    controls.minDistance = 24;
+    controls.maxDistance = 360;
+    controls.target.set(0, 4, 4);
+    controls.autoRotateSpeed = 0.48;
+
+    let camFly = null; // Smooth camera interpolation
+
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.7);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff1dc, 1.45);
+    sunLight.position.set(110, 145, 95);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    const dCam = 152;
+    sunLight.shadow.camera.left = -dCam;
+    sunLight.shadow.camera.right = dCam;
+    sunLight.shadow.camera.top = dCam;
+    sunLight.shadow.camera.bottom = -dCam;
+    sunLight.shadow.camera.near = 15;
+    sunLight.shadow.camera.far = 420;
+    sunLight.shadow.bias = -0.0004;
+    scene.add(sunLight);
+
+    const glowingEmissives = [];
+
+    // =========================================================
+    // 3. SKY DOME GRADIENT SHADER + MÂY TRÔI 3D + SAO + MẶT TRĂNG
+    // =========================================================
+    const skyUniforms = {
+      topColor:    { value: new THREE.Color(0x162447) },
+      horizonColor:{ value: new THREE.Color(0xe97f5c) },
+      bottomColor: { value: new THREE.Color(0x12192c) }
+    };
+    const skyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(720, 32, 20),
+      new THREE.ShaderMaterial({
+        uniforms: skyUniforms,
+        side: THREE.BackSide,
+        depthWrite: false,
+        vertexShader: `
+          varying vec3 vWorldPos;
+          void main() {
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }`,
+        fragmentShader: `
+          uniform vec3 topColor;
+          uniform vec3 horizonColor;
+          uniform vec3 bottomColor;
+          varying vec3 vWorldPos;
+          void main() {
+            float h = normalize(vWorldPos).y;
+            vec3 col = h >= 0.0
+              ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
+              : mix(horizonColor, bottomColor, clamp(-h * 3.0, 0.0, 1.0));
+            gl_FragColor = vec4(col, 1.0);
+          }`
+      })
+    );
+    scene.add(skyDome);
+
+    // Mây trắng bồng bềnh trôi ngang bầu trời
+    const clouds = [];
+    const cloudMat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
+    for (let i = 0; i < 14; i++) {
+      const cl = new THREE.Group();
+      const puffs = 3 + (i % 3);
+      for (let p = 0; p < puffs; p++) {
+        const s = 7 + ((i + p) % 4) * 3.2;
+        const m = new THREE.Mesh(new THREE.SphereGeometry(s, 8, 7), cloudMat);
+        m.scale.set(1.5, 0.55, 1.0);
+        m.position.set((p - puffs / 2) * 9, (p % 2) * 2.2, (p % 3 - 1) * 4);
+        cl.add(m);
+      }
+      const x = -280 + (i * 44) % 560;
+      const y = 115 + (i % 4) * 16;
+      const z = -220 + ((i * 73) % 340);
+      cl.position.set(x, y, z);
+      scene.add(cl);
+      clouds.push({ grp: cl, spd: 1.8 + (i % 4) * 0.6 });
+    }
+
+    // Bầu trời sao & mặt trăng
+    const starPositions = [];
+    for (let i = 0; i < 550; i++) {
+      const th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.44, r = 580;
+      starPositions.push(r * Math.sin(ph) * Math.cos(th), r * Math.cos(ph) + 30, r * Math.sin(ph) * Math.sin(th));
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xfef9c3, size: 2.2, transparent: true, opacity: 0.7 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    const moonMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7, transparent: true, opacity: 0.85 });
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(9, 16, 16), moonMat);
+    moon.position.set(-200, 170, -280);
+    scene.add(moon);
+
+    // 6 Khinh khí cầu đa sắc
+    function makeBalloonTex(c1, c2, c3) {
+      const cvs = document.createElement('canvas');
+      cvs.width = 128; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      const cols = [c1, c2, c3, '#ffffff'];
+      for (let i = 0; i < 8; i++) { ctx.fillStyle = cols[i % 4]; ctx.fillRect(0, i * 16, 128, 16); }
+      return new THREE.CanvasTexture(cvs);
+    }
+    const balloons = [];
+    [
+      { x: -75, y: 74, z: -86, cols: ['#ef4444', '#facc15', '#3b82f6'], s: 1.15 },
+      { x: 52,  y: 82, z: -72, cols: ['#ec4899', '#a855f7', '#f59e0b'], s: 1.25 },
+      { x: 118, y: 66, z: -18, cols: ['#06b6d4', '#22c55e', '#facc15'], s: 1.0 },
+      { x: -126,y: 78, z: 24,  cols: ['#f97316', '#ef4444', '#fde047'], s: 1.1 },
+      { x: 12,  y: 90, z: -102,cols: ['#3b82f6', '#38bdf8', '#f43f5e'], s: 1.05 }
+    ].forEach((b, i) => {
+      const grp = new THREE.Group();
+      const tex = makeBalloonTex(...b.cols);
+      const envMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0xf59e0b, emissiveMap: tex, emissiveIntensity: 0.35, roughness: 0.5 });
+      glowingEmissives.push({ mat: envMat, day: 0.04, night: 0.85 });
+      const env = new THREE.Mesh(new THREE.SphereGeometry(5.8 * b.s, 16, 14), envMat);
+      env.scale.set(1, 1.22, 1); grp.add(env);
+      const neck = new THREE.Mesh(new THREE.ConeGeometry(3.0 * b.s, 4.0 * b.s, 12), envMat);
+      neck.rotation.x = Math.PI; neck.position.y = -6.8 * b.s; grp.add(neck);
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.8 * b.s, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      flame.position.y = -9.0 * b.s; grp.add(flame);
+      const basket = new THREE.Mesh(new THREE.BoxGeometry(2.0 * b.s, 1.6 * b.s, 2.0 * b.s), new THREE.MeshStandardMaterial({ color: 0x92400e }));
+      basket.position.y = -10.8 * b.s; grp.add(basket);
+      grp.position.set(b.x, b.y, b.z); scene.add(grp);
+      balloons.push({ grp, baseX: b.x, baseY: b.y, baseZ: b.z, phase: i * 1.2 });
+    });
+
+    // =========================================================
+    // 4. BẢN ĐỒ MẶT BẰNG HỮU CƠ 2048x2048 (KHÔNG CÒN CỎ PHẲNG LÌ & HỘP VUÔNG!)
+    // =========================================================
+    function makeOrganicParkMasterTex() {
+      const W = 2048, H = 2048;
+      const cvs = document.createElement('canvas');
+      cvs.width = W; cvs.height = H;
+      const ctx = cvs.getContext('2d');
+
+      // Chuyển đổi tọa độ thế giới (x in [-126,126], z in [-103,103]) -> pixel (0..2048)
+      const px = (x) => ((x + 126) / 252) * W;
+      const py = (z) => ((z + 103) / 206) * H;
+      const sx = (v) => (v / 252) * W;
+      const sy = (v) => (v / 206) * H;
+
+      // 1. Nền cỏ xanh nhiều sắc độ tự nhiên (loang sáng-tối + vệt cắt cỏ mượt)
+      ctx.fillStyle = '#3b7d2a';
+      ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 650; i++) {
+        const x = Math.random() * W, y = Math.random() * H;
+        const r = 25 + Math.random() * 90;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, i % 2 === 0 ? 'rgba(92, 168, 58, 0.24)' : 'rgba(34, 88, 30, 0.22)');
+        g.addColorStop(1, 'rgba(59, 125, 42, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      // Vân sọc cỏ sân vườn siêu nhẹ
+      ctx.fillStyle = 'rgba(255,255,255,0.03)';
+      for (let i = 0; i < W; i += 44) ctx.fillRect(i, 0, 22, H);
+
+      // 2. Đường dạo bộ hữu cơ uốn lượn nối thông cả 5 phân khu
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      function drawPath(points, width, color, border) {
+        ctx.beginPath();
+        points.forEach(([x, z], idx) => idx === 0 ? ctx.moveTo(px(x), py(z)) : ctx.lineTo(px(x), py(z)));
+        if (border) {
+          ctx.strokeStyle = border; ctx.lineWidth = sx(width + 1.8); ctx.stroke();
+        }
+        ctx.strokeStyle = color; ctx.lineWidth = sx(width); ctx.stroke();
+      }
+      // Lối đi nối Cổng Chính -> Hồ -> Cổng Bắc & sang 2 cánh Đông/Tây
+      drawPath([[0, 96], [0, 42]], 10, '#e5e0d8', '#b8b0a2');
+      drawPath([[0, -48], [0, -98]], 8, '#e5e0d8', '#b8b0a2');
+      drawPath([[-116, 72], [-42, 72], [0, 68], [42, 72], [116, 72]], 7.5, '#e5e0d8', '#b8b0a2');
+      drawPath([[-118, 12], [-48, -4]], 7, '#e5e0d8', '#b8b0a2');
+      drawPath([[46, -4], [114, 10]], 7, '#e5e0d8', '#b8b0a2');
+      drawPath([[-92, 68], [-84, 18], [-82, -32], [-54, -74], [0, -84], [48, -74], [84, -42], [86, 48]], 6.5, '#e2ddd5', '#afa698');
+
+      // 3. Quảng trường Cổng Chính hình bán nguyệt + vòng tròn hoa văn lát đá (mềm mại hơn hộp vuông!)
+      ctx.fillStyle = '#e7e2d8';
+      ctx.beginPath(); ctx.ellipse(px(0), py(70), sx(38), sy(24), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#c5bdb0'; ctx.lineWidth = 6; ctx.stroke();
+      ctx.strokeStyle = '#d4c9b8'; ctx.lineWidth = 3;
+      [14, 22, 30].forEach((r) => {
+        ctx.beginPath(); ctx.ellipse(px(0), py(70), sx(r), sy(r * 0.72), 0, 0, Math.PI * 2); ctx.stroke();
+      });
+
+      // 4. Quảng trường Khu Giải Trí phía Tây (bo góc tròn mềm mại)
+      ctx.fillStyle = '#dfd9ce';
+      ctx.beginPath(); ctx.ellipse(px(-86), py(22), sx(31), sy(48), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#bdb5a8'; ctx.lineWidth = 5; ctx.stroke();
+
+      // 5. Nền Công Viên Nước phía Đông (gạch cát vàng ấm bo cong tự nhiên)
+      ctx.fillStyle = '#ead8b8';
+      ctx.beginPath(); ctx.ellipse(px(86), py(16), sx(34), sy(52), 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#cdb792'; ctx.lineWidth = 5; ctx.stroke();
+
+      // 6. Sân chơi trẻ em EPDM hữu cơ xanh lam – cam – vàng – đỏ (giống Ảnh 1 & 2!)
+      ctx.save();
+      ctx.beginPath(); ctx.ellipse(px(-38), py(-76), sx(31), sy(17), 0, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = '#0284c7'; ctx.fillRect(px(-70), py(-95), sx(66), sy(40));
+      ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.arc(px(-50), py(-76), sx(12), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(px(-50), py(-76), sx(7.5), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0284c7'; ctx.beginPath(); ctx.arc(px(-50), py(-76), sx(3.5), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e11d48'; ctx.beginPath(); ctx.arc(px(-24), py(-74), sx(11), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(px(-22), py(-72), sx(6.5), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(px(-38), py(-76), sx(28), sy(14.5), 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+
+      // 7. Đường chạy bộ đỏ gạch (Jogging Track) vòng quanh Hồ Điều Hòa với vạch làn trắng!
+      ctx.strokeStyle = '#a8442a';
+      ctx.lineWidth = sx(5.8);
+      ctx.beginPath(); ctx.ellipse(px(0), py(-5), sx(51), sy(44), 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([14, 14]);
+      ctx.beginPath(); ctx.ellipse(px(0), py(-5), sx(51), sy(44), 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // 8. Vành đá cuội & bãi cát mịn quanh Hồ Điều Hòa
+      ctx.fillStyle = '#c8c2b4';
+      ctx.beginPath(); ctx.ellipse(px(0), py(-5), sx(45.5), sy(38.5), 0, 0, Math.PI * 2); ctx.fill();
+
+      const tex = new THREE.CanvasTexture(cvs);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    // Nền đô thị bao quanh công viên (không còn đen trống mà có mảng xanh vỉa hè & khối phố!)
+    const cityFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(960, 960),
+      new THREE.MeshStandardMaterial({ color: 0x24303f, roughness: 0.92 })
+    );
+    cityFloor.rotation.x = -Math.PI / 2; cityFloor.position.y = -0.55; scene.add(cityFloor);
+
+    const outerRoads = new THREE.Mesh(
+      new THREE.BoxGeometry(294, 0.35, 248),
+      new THREE.MeshStandardMaterial({ color: 0x2c3645, roughness: 0.88 })
+    );
+    outerRoads.position.y = -0.15; outerRoads.receiveShadow = true; scene.add(outerRoads);
+
+    // Vạch kẻ đường & vạch qua đường
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    for (let x = -134; x <= 134; x += 14) {
+      [-114, 114].forEach((z) => {
+        const d = new THREE.Mesh(new THREE.BoxGeometry(6, 0.04, 0.4), dashMat);
+        d.position.set(x, 0.05, z); scene.add(d);
+      });
+    }
+    for (let z = -104; z <= 104; z += 14) {
+      [-137, 137].forEach((x) => {
+        const d = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.04, 6), dashMat);
+        d.position.set(x, 0.05, z); scene.add(d);
+      });
+    }
+
+    // Vỉa hè đá công viên + Mặt đất hữu cơ 2048x2048
+    const parkCurb = new THREE.Mesh(
+      new THREE.BoxGeometry(258, 0.45, 212),
+      new THREE.MeshStandardMaterial({ color: 0xd6d3cd, roughness: 0.85 })
+    );
+    parkCurb.position.y = 0.05; parkCurb.receiveShadow = true; scene.add(parkCurb);
+
+    const parkSurface = new THREE.Mesh(
+      new THREE.BoxGeometry(252, 0.48, 206),
+      new THREE.MeshStandardMaterial({ map: makeOrganicParkMasterTex(), roughness: 0.9 })
+    );
+    parkSurface.position.y = 0.12; parkSurface.receiveShadow = true; scene.add(parkSurface);
+
+    // =========================================================
+    // 5. THÀNH PHỐ HIỆN ĐẠI ĐA DẠNG KIẾN TRÚC (KÍNH XANH, TRẮNG GIẬT CẤP, ĐÈN HÀNG KHÔNG)
+    // =========================================================
+    function makeTowerTex(baseHex, winHex, litProb) {
+      const cvs = document.createElement('canvas');
+      cvs.width = 128; cvs.height = 256;
+      const ctx = cvs.getContext('2d');
+      ctx.fillStyle = baseHex; ctx.fillRect(0, 0, 128, 256);
+      for (let y = 10; y < 246; y += 14) {
+        for (let x = 8; x < 120; x += 14) {
+          ctx.fillStyle = Math.random() < litProb ? winHex : 'rgba(15,23,42,0.55)';
+          ctx.fillRect(x, y, 8, 8);
+        }
+      }
+      return new THREE.CanvasTexture(cvs);
+    }
+    const towerStyles = [
+      { tex: makeTowerTex('#1e3a5f', '#7dd3fc', 0.48), col: 0x38bdf8, em: 0x38bdf8 }, // Tháp kính xanh dương hiện đại
+      { tex: makeTowerTex('#475569', '#fef08a', 0.42), col: 0xe2e8f0, em: 0xf59e0b }, // Chung cư trắng kem sang trọng
+      { tex: makeTowerTex('#334155', '#fde68a', 0.36), col: 0x94a3b8, em: 0xfbbf24 }  // Cao ốc xám hiện đại
+    ];
+    const towerMats = towerStyles.map((st) => {
+      const m = new THREE.MeshStandardMaterial({
+        color: st.col, map: st.tex, emissive: st.em, emissiveMap: st.tex,
+        emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.35
+      });
+      glowingEmissives.push({ mat: m, day: 0.0, night: 0.72 });
+      return m;
+    });
+    const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff2222 });
+    const skylineSpecs = [
+      [-154, -162, 24, 58, 20, 0], [-106, -166, 28, 82, 22, 1], [-54, -168, 26, 64, 20, 2],
+      [6, -172, 30, 96, 24, 0], [64, -166, 24, 62, 20, 1], [116, -162, 28, 76, 22, 0], [162, -156, 22, 52, 20, 2],
+      [-180, -96, 22, 56, 26, 1], [-182, -34, 24, 78, 26, 0], [-180, 30, 22, 60, 24, 2], [-178, 92, 22, 46, 22, 1],
+      [180, -92, 22, 64, 26, 0], [182, -26, 24, 86, 26, 1], [180, 38, 22, 54, 24, 2], [178, 96, 22, 48, 22, 0]
+    ];
+    skylineSpecs.forEach(([x, z, w, h, d, sIdx]) => {
+      const mat = towerMats[sIdx];
+      const base = new THREE.Mesh(new THREE.BoxGeometry(w, h * 0.75, d), mat);
+      base.position.set(x, (h * 0.75) / 2 - 0.5, z); scene.add(base);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, h * 0.25, d * 0.72), mat);
+      top.position.set(x, h * 0.75 + (h * 0.25) / 2 - 0.5, z); scene.add(top);
+      if (h >= 70) {
+        const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 10, 5), new THREE.MeshBasicMaterial({ color: 0x94a3b8 }));
+        ant.position.set(x, h + 4.5, z); scene.add(ant);
+        const bc = new THREE.Mesh(new THREE.SphereGeometry(0.85, 6, 6), redBeaconMat);
+        bc.position.set(x, h + 9.5, z); scene.add(bc);
+      }
+    });
+
+    // =========================================================
+    // 6. HỒ ĐIỀU HÒA LẤP LÁNH + ĐẢO NỔI + CẦU VÒM LED + ĐÀI PHUN NƯỚC + THUYỀN VỊT
+    // =========================================================
+    const lakeMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9, roughness: 0.12, metalness: 0.55,
+      emissive: 0x075985, emissiveIntensity: 0.28
+    });
+    const lakeWater = new THREE.Mesh(new THREE.CylinderGeometry(41.2, 41.2, 0.36, 56), lakeMat);
+    lakeWater.scale.set(1.08, 1, 0.89); lakeWater.position.set(0, 0.32, -5); scene.add(lakeWater);
+
+    // Đảo Nổi Trung Tâm Mở Rộng + Tổ Hợp 3 Tầng Hoành Tráng: Khu Ăn Uống Ven Hồ + Siêu Thị + Khu Vui Chơi Vòm Hoa Sen!
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, roughness: 0.78 });
+    const warmLEDMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.0 });
+    glowingEmissives.push({ mat: warmLEDMat, day: 0.1, night: 2.0 });
+    const cyanLEDMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, emissive: 0x0ea5e9, emissiveIntensity: 0.9 });
+    glowingEmissives.push({ mat: cyanLEDMat, day: 0.1, night: 1.8 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.78 });
+
+    const islandGrp = new THREE.Group();
+    islandGrp.position.set(0, 0, -5);
+
+    // Đế đảo kè đá trắng + sàn gỗ dạo ven hồ + vòng LED vàng phản chiếu mặt nước
+    const islandStone = new THREE.Mesh(new THREE.CylinderGeometry(19.2, 20.6, 1.35, 44), stoneMat);
+    islandStone.position.y = 0.55; islandStone.receiveShadow = true; islandGrp.add(islandStone);
+    const islandDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(18.6, 18.8, 0.28, 44),
+      new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.82 })
+    );
+    islandDeck.position.y = 1.28; islandDeck.receiveShadow = true; islandGrp.add(islandDeck);
+    const islandWaterLED = new THREE.Mesh(new THREE.TorusGeometry(19.3, 0.16, 6, 48), warmLEDMat);
+    islandWaterLED.rotation.x = Math.PI / 2; islandWaterLED.position.y = 1.28; islandGrp.add(islandWaterLED);
+
+    // Vật liệu riêng cho Tổ Hợp Đảo Hồ (khai báo cục bộ an toàn)
+    const islSilverMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.25 });
+    const islGlassMat  = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.15, metalness: 0.6, emissive: 0x38bdf8, emissiveIntensity: 0.35 });
+    glowingEmissives.push({ mat: islGlassMat, day: 0.05, night: 0.95 });
+    const islFoodTex = makeTowerTex('#d97706', '#fef08a', 0.7);
+    const islFoodMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, map: islFoodTex, emissive: 0xf59e0b, emissiveMap: islFoodTex, emissiveIntensity: 0.45, roughness: 0.4 });
+    glowingEmissives.push({ mat: islFoodMat, day: 0.06, night: 0.95 });
+
+    // Bảng LED phát sáng quấn quanh tầng 2: "SIÊU THỊ · KHU VUI CHƠI · ẨM THỰC VEN HỒ"
+    function makeIslandSignTex() {
+      const cvs = document.createElement('canvas'); cvs.width = 1024; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 1024, 0);
+      g.addColorStop(0, '#0f172a'); g.addColorStop(0.5, '#1e3a8a'); g.addColorStop(1, '#0f172a');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 1024, 128);
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 6; ctx.strokeRect(4, 8, 1016, 112);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 40px system-ui, sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('★ SIÊU THỊ · KHU VUI CHƠI · ẨM THỰC ĐẢO HỒ ★', 512, 66);
+      const t = new THREE.CanvasTexture(cvs);
+      t.wrapS = THREE.RepeatWrapping; t.repeat.set(2, 1);
+      return t;
+    }
+    const signTex = makeIslandSignTex();
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.85, roughness: 0.3
+    });
+    glowingEmissives.push({ mat: signMat, day: 0.35, night: 1.25 });
+
+    // TẦNG 1: KHU ĂN UỐNG & CAFÉ VEN HỒ (Kính sáng ấm + 10 bộ bàn dù ngồi sát mặt nước!)
+    const floor1 = new THREE.Mesh(new THREE.CylinderGeometry(12.8, 13.4, 4.0, 32), islFoodMat);
+    floor1.position.y = 3.4; floor1.castShadow = true; islandGrp.add(floor1);
+    const floor1Slab = new THREE.Mesh(new THREE.CylinderGeometry(14.8, 14.2, 0.55, 36), islSilverMat);
+    floor1Slab.position.y = 5.55; floor1Slab.castShadow = true; islandGrp.add(floor1Slab);
+    const f1LED = new THREE.Mesh(new THREE.TorusGeometry(14.75, 0.14, 6, 40), warmLEDMat);
+    f1LED.rotation.x = Math.PI / 2; f1LED.position.y = 5.82; islandGrp.add(f1LED);
+
+    // 10 bộ bàn ăn & dù ven hồ quanh sàn gỗ tầng 1 (tránh 2 đầu cầu Đông/Tây!)
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      if (Math.abs(Math.sin(a)) < 0.25) continue; // Chừa lối cho 2 cầu Đông & Tây
+      const ux = Math.cos(a) * 16.4, uz = Math.sin(a) * 16.4;
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.3, 5), islSilverMat);
+      st.position.set(ux, 2.5, uz); islandGrp.add(st);
+      const um = new THREE.Mesh(
+        new THREE.ConeGeometry(1.75, 0.72, 8),
+        new THREE.MeshStandardMaterial({ color: i % 2 === 0 ? 0xf97316 : 0xfef3c7, roughness: 0.6 })
+      );
+      um.position.set(ux, 3.75, uz); islandGrp.add(um);
+    }
+
+    // TẦNG 2: SIÊU THỊ & TRUNG TÂM THƯƠNG MẠI (Khối kính xanh rộng + Dải biển LED sáng rực!)
+    const floor2 = new THREE.Mesh(new THREE.CylinderGeometry(14.2, 13.6, 4.2, 32), islGlassMat);
+    floor2.position.y = 7.8; floor2.castShadow = true; islandGrp.add(floor2);
+    const signBand = new THREE.Mesh(new THREE.CylinderGeometry(14.55, 14.55, 1.35, 40, 1, true), signMat);
+    signBand.position.y = 9.35; islandGrp.add(signBand);
+    const floor2Slab = new THREE.Mesh(new THREE.CylinderGeometry(15.6, 15.0, 0.65, 36), islSilverMat);
+    floor2Slab.position.y = 10.2; floor2Slab.castShadow = true; islandGrp.add(floor2Slab);
+    const f2LED = new THREE.Mesh(new THREE.TorusGeometry(15.55, 0.16, 6, 44), cyanLEDMat);
+    f2LED.rotation.x = Math.PI / 2; f2LED.position.y = 10.52; islandGrp.add(f2LED);
+
+    // TẦNG 3 & MÁI VÒM HOA SEN KHỔNG LỒ: KHU VUI CHƠI TRONG NHÀ & ĐÀI NGẮM TOÀN CẢNH!
+    const playDomeMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd, transparent: true, opacity: 0.68, roughness: 0.12, metalness: 0.55,
+      emissive: 0x38bdf8, emissiveIntensity: 0.35
+    });
+    glowingEmissives.push({ mat: playDomeMat, day: 0.05, night: 0.85 });
+    const playDome = new THREE.Mesh(new THREE.SphereGeometry(11.4, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52), playDomeMat);
+    playDome.scale.set(1, 0.78, 1); playDome.position.y = 10.5; playDome.castShadow = true;
+    islandGrp.add(playDome);
+
+    // 8 Cánh Hoa Sen kim loại bạc ôm quanh vòm kính tầng 3 + chóp pha lê phát sáng!
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const petal = new THREE.Mesh(new THREE.ConeGeometry(4.6, 8.8, 4), islSilverMat);
+      petal.scale.set(1.0, 1.0, 0.25);
+      petal.position.set(Math.cos(a) * 11.4, 13.6, Math.sin(a) * 11.4);
+      petal.rotation.y = -a + Math.PI / 2;
+      petal.rotation.x = -0.35;
+      petal.castShadow = true;
+      islandGrp.add(petal);
+    }
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.26, 8, 24), warmLEDMat);
+    crownRing.rotation.x = Math.PI / 2; crownRing.position.y = 18.8; islandGrp.add(crownRing);
+    const spirePole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.42, 6.2, 8), islSilverMat);
+    spirePole.position.y = 21.8; islandGrp.add(spirePole);
+    const spireGem = new THREE.Mesh(new THREE.OctahedronGeometry(1.15), cyanLEDMat);
+    spireGem.position.y = 25.2; islandGrp.add(spireGem);
+
+    scene.add(islandGrp);
+
+    // 2 Cầu đi bộ cong gắn LED vàng đối xứng Đông & Tây nối thẳng vào Tổ Hợp Đảo Hồ!
+    [-1, 1].forEach((dir) => {
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14, x = dir * (18.6 + t * 25.4), y = 1.2 + Math.sin(t * Math.PI) * 3.4;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.34, 4.4), woodMat);
+        seg.position.set(x, y, -5); seg.castShadow = true; scene.add(seg);
+        [-2.05, 2.05].forEach((rz) => {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.15, 5), warmLEDMat);
+          post.position.set(x, y + 0.65, -5 + rz); scene.add(post);
+        });
+      }
+    });
+
+    // Đài phun nước đổi màu + 4 Thuyền thiên nga (lượn vòng ngoài quanh Đảo Tổ Hợp!)
+    const fountainDrops = [];
+    const fDropMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+    const fDropGeo = new THREE.SphereGeometry(0.26, 6, 6);
+    for (let i = 0; i < 42; i++) {
+      const m = new THREE.Mesh(fDropGeo, fDropMat); scene.add(m);
+      fountainDrops.push({ mesh: m, ang: (i / 42) * Math.PI * 2, phase: Math.random(), rad: 1.5 + (i % 4) * 1.6 });
+    }
+    const swanBoats = [];
+    for (let i = 0; i < 4; i++) {
+      const sb = new THREE.Group();
+      const bd = new THREE.Mesh(new THREE.SphereGeometry(1.15, 9, 8), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xfef08a : 0xffffff }));
+      bd.scale.set(0.9, 0.65, 1.5); bd.position.y = 0.5; sb.add(bd);
+      const nk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 1.5, 6), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      nk.position.set(0, 1.3, 1.1); nk.rotation.x = 0.25; sb.add(nk);
+      scene.add(sb);
+      swanBoats.push({ mesh: sb, ang: (i / 4) * Math.PI * 2, rad: 27 + (i % 2) * 6.0, spd: (i % 2 ? -1 : 1) * 0.14 });
+    }
+
+    // =========================================================
+    // 7. KHU 1: CỔNG VÒM CONG KIẾN TRÚC + NHÀ ĐIỀU HÀNH + SHOPHOUSE + HOA LỄ HỘI
+    // =========================================================
+    // Cổng chào Vòm Cong thanh thoát phát sáng xanh-vàng (thay hẳn 3 hộp vuông cũ!)
+    const archCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-16, 0.5, 94), new THREE.Vector3(-12, 11, 94),
+      new THREE.Vector3(0, 15.5, 94),  new THREE.Vector3(12, 11, 94), new THREE.Vector3(16, 0.5, 94)
+    ]);
+    const archRibbonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.35 });
+    glowingEmissives.push({ mat: archRibbonMat, day: 0.08, night: 1.3 });
+    const archMain = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 36, 0.85, 8, false), archRibbonMat);
+    archMain.castShadow = true; scene.add(archMain);
+    const archCurve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-14, 0.5, 91.5), new THREE.Vector3(-10, 9.2, 91.5),
+      new THREE.Vector3(0, 13.2, 91.5),  new THREE.Vector3(10, 9.2, 91.5), new THREE.Vector3(14, 0.5, 91.5)
+    ]);
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(archCurve2, 32, 0.45, 6, false), warmLEDMat));
+
+    // Nhà Điều Hành hiện đại (mái vát, tường kính sáng xanh)
+    const ctrlHouse = new THREE.Group();
+    const chB = new THREE.Mesh(new THREE.BoxGeometry(13, 4.8, 7.6), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }));
+    chB.position.y = 2.6; chB.castShadow = true; ctrlHouse.add(chB);
+    const chR = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.7, 9.2), new THREE.MeshStandardMaterial({ color: 0x0f766e }));
+    chR.position.y = 5.3; ctrlHouse.add(chR);
+    const chG = new THREE.Mesh(new THREE.BoxGeometry(9.6, 2.2, 0.18), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.0 }));
+    chG.position.set(0, 2.8, 3.85); ctrlHouse.add(chG);
+    ctrlHouse.position.set(-40, 0.3, 82); scene.add(ctrlHouse);
+
+    const gwPinEl = document.createElement('div');
+    gwPinEl.className = 'gw-pin';
+    gwPinEl.innerHTML = '<span class="gw-pin-dot"></span> GATEWAY S3 + HMI';
+    const gwObj = new CSS2DObject(gwPinEl);
+    gwObj.position.set(-40, 7.6, 82);
+    scene.add(gwObj);
+
+    // Shophouse tân cổ điển trắng + Cây thông lễ hội
+    [-76, -62].forEach((x) => {
+      const sh = new THREE.Mesh(new THREE.BoxGeometry(11, 8.2, 9), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.6 }));
+      sh.position.set(x, 4.5, 85); sh.castShadow = true; scene.add(sh);
+      const rf = new THREE.Mesh(new THREE.ConeGeometry(8.2, 3.4, 4), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      rf.rotation.y = Math.PI / 4; rf.position.set(x, 10.3, 85); scene.add(rf);
+    });
+    const flowerRing = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.8, 0.6, 24), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+    flowerRing.position.set(0, 0.52, 70); scene.add(flowerRing);
+    const festTree = new THREE.Mesh(new THREE.ConeGeometry(3.5, 11.8, 10), new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x16a34a, emissiveIntensity: 0.22 }));
+    festTree.position.set(0, 6.5, 70); festTree.castShadow = true; scene.add(festTree);
+    const starTop = new THREE.Mesh(new THREE.OctahedronGeometry(1.0), warmLEDMat);
+    starTop.position.set(0, 12.8, 70); scene.add(starTop);
+
+    // =========================================================
+    // 8. KHU 2: TỔ HỢP KHU BƠI & CÔNG VIÊN NƯỚC CHI TIẾT (ẢNH 1–6!)
+    //    - Bể Tạo Sóng mosaic có sóng bọt trắng + ghế nằm tắm nắng + dù bãi biển + cầu dây vượt bể
+    //    - Lâu Đài Nước có XÔ ĐỔ NƯỚC KHỔNG LỒ tự lật đổ bọt nước + Nấm phun nước hồng + Voi cầu trượt!
+    //    - PHỄU TRƯỢT NƯỚC XANH-TRẮNG KHỔNG LỒ (Space Bowl) có phao xoay xoáy bên trong!
+    //    - Dòng Sông Lười có Cầu Đỏ cong bắc qua + 8 người ngồi phao trôi + Núi Đá Thác Nước + Ống Xoắn!
+    // =========================================================
+    function makePoolCausticTex() {
+      const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 256;
+      const ctx = cvs.getContext('2d');
+      ctx.fillStyle = '#06b6d4'; ctx.fillRect(0, 0, 256, 256);
+      // Ô gạch mosaic đáy bể
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1;
+      for (let i = 0; i <= 256; i += 16) {
+        ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+      }
+      // Vân ánh sáng lấp lánh dưới nước (caustics)
+      for (let i = 0; i < 45; i++) {
+        const x = Math.random() * 256, y = Math.random() * 256, r = 10 + Math.random() * 26;
+        const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+        g.addColorStop(0, 'rgba(186, 230, 253, 0.55)');
+        g.addColorStop(1, 'rgba(6, 182, 212, 0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+      const t = new THREE.CanvasTexture(cvs);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
+      return t;
+    }
+    const poolTex = makePoolCausticTex();
+    const poolWaterMat = new THREE.MeshStandardMaterial({
+      map: poolTex, color: 0x38bdf8, roughness: 0.12, metalness: 0.28,
+      emissive: 0x0284c7, emissiveIntensity: 0.25
+    });
+    const copingMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7 });
+
+    // 8A. BỂ BƠI TẠO SÓNG LỚN + VIỀN TRẮNG + VỆT BỌT SÓNG CHUYỂN ĐỘNG + GHẾ TẮM NẮNG + CẦU DÂY TREO (ẢNH 2 & 4!)
+    const waveRim = new THREE.Mesh(new THREE.CylinderGeometry(18.2, 18.8, 0.58, 36), copingMat);
+    waveRim.scale.set(1.25, 1, 0.88); waveRim.position.set(76, 0.32, 46); scene.add(waveRim);
+    const wavePool = new THREE.Mesh(new THREE.CylinderGeometry(16.8, 16.8, 0.52, 36), poolWaterMat);
+    wavePool.scale.set(1.25, 1, 0.88); wavePool.position.set(76, 0.42, 46); scene.add(wavePool);
+
+    // 3 dải bọt sóng trắng lăn qua bể tạo sóng
+    const waveCrests = [];
+    const crestMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.65 });
+    for (let i = 0; i < 3; i++) {
+      const cr = new THREE.Mesh(new THREE.PlaneGeometry(24, 1.3), crestMat);
+      cr.rotation.x = -Math.PI / 2;
+      scene.add(cr);
+      waveCrests.push({ mesh: cr, phase: i / 3 });
+    }
+
+    // Dãy ghế nằm tắm nắng trắng + ô dù sọc đỏ-trắng dọc bờ bể (Ảnh 3 & 4!)
+    const loungerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const umbRedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.6 });
+    const umbWhtMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+    for (let i = 0; i < 7; i++) {
+      const lx = 58 + i * 5.2, lz = 63.5;
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 3.0), loungerMat);
+      bed.position.set(lx, 0.65, lz); scene.add(bed);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.85, 0.25), loungerMat);
+      back.position.set(lx, 1.05, lz + 1.25); back.rotation.x = -0.45; scene.add(back);
+      if (i % 2 === 0) {
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 3.2, 5), copingMat);
+        st.position.set(lx + 2.5, 2.0, lz); scene.add(st);
+        const top = new THREE.Mesh(new THREE.ConeGeometry(2.4, 0.9, 8), i % 4 === 0 ? umbRedMat : umbWhtMat);
+        top.position.set(lx + 2.5, 3.65, lz); scene.add(top);
+      }
+    }
+
+    // Giàn khung thép trắng + Cầu dây treo vượt ngang bể bơi (Ảnh 2!)
+    const trussMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.3 });
+    [-14, 14].forEach((ox) => {
+      [-2.2, 2.2].forEach((oz) => {
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 8.8, 6), trussMat);
+        col.position.set(76 + ox, 4.8, 46 + oz); scene.add(col);
+      });
+    });
+    const trussBeam1 = new THREE.Mesh(new THREE.BoxGeometry(29, 0.32, 0.32), trussMat);
+    trussBeam1.position.set(76, 9.0, 44); scene.add(trussBeam1);
+    const trussBeam2 = trussBeam1.clone(); trussBeam2.position.z = 48; scene.add(trussBeam2);
+    for (let i = 0; i < 12; i++) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 2.4), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+      const t = i / 11;
+      plank.position.set(64 + t * 24, 2.2 - Math.sin(t * Math.PI) * 0.7, 46);
+      scene.add(plank);
+    }
+
+    // Người bơi & phao vàng/đôi dập dềnh trong Bể Tạo Sóng (Ảnh 1 & 4!)
+    const swimmerSkin = new THREE.MeshStandardMaterial({ color: 0xf6c59f, roughness: 0.7 });
+    const poolSwimmers = [];
+    [[68, 44, 0xfacc15], [74, 49, 0xfacc15], [82, 43, 0xf43f5e], [85, 49, 0x38bdf8], [71, 39, 0xfacc15], [79, 51, 0xa855f7]].forEach(([sx, sz, col], i) => {
+      const sw = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.38, 8, 14), new THREE.MeshStandardMaterial({ color: col }));
+      ring.rotation.x = Math.PI / 2; ring.position.y = 0.22; sw.add(ring);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.65, 7), new THREE.MeshStandardMaterial({ color: i % 2 ? 0x1e293b : 0xec4899 }));
+      body.position.y = 0.42; sw.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 7, 7), swimmerSkin);
+      head.position.y = 0.92; sw.add(head);
+      sw.position.set(sx, 0.68, sz); scene.add(sw);
+      poolSwimmers.push({ grp: sw, bx: sx, bz: sz, phase: i * 1.1 });
+    });
+
+    // 8B. LÂU ĐÀI NƯỚC TRẺ EM + XÔ ĐỔ NƯỚC KHỔNG LỒ + NẤM PHUN NƯỚC HỒNG + VOI CẦU TRƯỢT (ẢNH 1, 3, 5!)
+    const kidsRim = new THREE.Mesh(new THREE.CylinderGeometry(12.2, 12.6, 0.55, 28), copingMat);
+    kidsRim.position.set(62, 0.32, 22); scene.add(kidsRim);
+    const kidsPool = new THREE.Mesh(new THREE.CylinderGeometry(11.2, 11.2, 0.5, 28), poolWaterMat);
+    kidsPool.position.set(62, 0.42, 22); scene.add(kidsPool);
+
+    // Tháp Lâu Đài Nước 2 tầng + XÔ ĐỔ NƯỚC KHỔNG LỒ TỰ LẬT ĐỔ BỌT NƯỚC!
+    const castleGrp = new THREE.Group(); castleGrp.position.set(60, 0.6, 18);
+    const scRed = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 });
+    const scBlu = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 });
+    const scYel = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]].forEach(([px, pz]) => {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 10.5, 6), scRed);
+      p.position.set(px, 5.25, pz); p.castShadow = true; castleGrp.add(p);
+    });
+    const deck1 = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.4, 5.2), scBlu); deck1.position.y = 4.2; castleGrp.add(deck1);
+    const deck2 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.4, 4.4), scYel); deck2.position.y = 7.6; castleGrp.add(deck2);
+    // 2 cầu trượt trẻ em (đỏ & vàng) trượt thẳng xuống bể
+    const ks1 = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, 6.2), scRed);
+    ks1.position.set(0, 2.1, 4.6); ks1.rotation.x = 0.62; castleGrp.add(ks1);
+    const ks2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.3, 5.8), scYel);
+    ks2.position.set(4.2, 2.1, 0.6); ks2.rotation.y = Math.PI / 2; ks2.rotation.x = 0.62; castleGrp.add(ks2);
+
+    // Xô đổ nước khổng lồ trên đỉnh tháp (xoay lật theo chu kỳ!)
+    const bucketPivot = new THREE.Group(); bucketPivot.position.set(0, 10.8, 0);
+    const bucketMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.55, 1.15, 2.5, 14),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.55, emissive: 0xb45309, emissiveIntensity: 0.2 })
+    );
+    bucketMesh.position.y = 0.7; bucketPivot.add(bucketMesh);
+    const bucketBand = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.1, 6, 16), scYel);
+    bucketBand.rotation.x = Math.PI / 2; bucketBand.position.y = 1.1; bucketPivot.add(bucketBand);
+    castleGrp.add(bucketPivot);
+    scene.add(castleGrp);
+
+    // Các hạt nước đổ ào từ xô khổng lồ
+    const bucketDrops = [];
+    const splashDropMat = new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85 });
+    for (let i = 0; i < 28; i++) {
+      const d = new THREE.Mesh(fDropGeo, splashDropMat);
+      d.visible = false; scene.add(d);
+      bucketDrops.push({ mesh: d, vx: (Math.random() - 0.5) * 4.5, vz: 1.5 + Math.random() * 4.2, t: Math.random() });
+    }
+
+    // Cây Nấm Phun Nước khổng lồ màu hồng (Ảnh 1!)
+    const mushGrp = new THREE.Group(); mushGrp.position.set(55, 0.6, 25);
+    mushGrp.add(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.85, 3.8, 10), scBlu));
+    const mushCap = new THREE.Mesh(new THREE.ConeGeometry(2.6, 1.4, 14), new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.4 }));
+    mushCap.position.y = 2.4; mushGrp.add(mushCap);
+    scene.add(mushGrp);
+
+    // Chú Voi Cầu Trượt khổng lồ trong bể trẻ em (Ảnh 3!)
+    const eleGrp = new THREE.Group(); eleGrp.position.set(68, 0.65, 24); eleGrp.rotation.y = -0.6;
+    const eleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.75 });
+    const eleBody = new THREE.Mesh(new THREE.SphereGeometry(2.1, 12, 10), eleMat);
+    eleBody.scale.set(0.95, 0.9, 1.35); eleBody.position.y = 2.3; eleGrp.add(eleBody);
+    const eleHead = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 10), eleMat);
+    eleHead.position.set(0, 2.8, 2.2); eleGrp.add(eleHead);
+    [-1.4, 1.4].forEach((ex) => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(1.05, 8, 8), eleMat);
+      ear.scale.set(0.25, 1.1, 0.9); ear.position.set(ex, 2.9, 1.9); eleGrp.add(ear);
+    });
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.42, 2.6, 8), eleMat);
+    trunk.position.set(0, 2.9, 3.4); trunk.rotation.x = 0.85; eleGrp.add(trunk);
+    // Máng trượt xanh ngọc nối từ lưng voi xuống nước
+    const eleSlide = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.24, 4.4), new THREE.MeshStandardMaterial({ color: 0x10b981 }));
+    eleSlide.position.set(0, 1.45, -2.6); eleSlide.rotation.x = -0.58; eleGrp.add(eleSlide);
+    scene.add(eleGrp);
+
+    // 8C. PHỄU TRƯỢT NƯỚC KHỔNG LỒ XANH-TRẮNG (SPACE BOWL / TORNADO FUNNEL — ẢNH 6!)
+    function makeBowlTex() {
+      const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      for (let i = 0; i < 8; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#0284c7' : '#e0f2fe';
+        ctx.fillRect(i * 32, 0, 32, 128);
+      }
+      return new THREE.CanvasTexture(cvs);
+    }
+    const bowlGrp = new THREE.Group(); bowlGrp.position.set(104, 0.45, 14);
+    // Bể hứng nước dưới phễu
+    const bPoolRim = new THREE.Mesh(new THREE.CylinderGeometry(11.8, 12.2, 0.55, 28), copingMat);
+    bPoolRim.position.y = 0.1; bowlGrp.add(bPoolRim);
+    const bPool = new THREE.Mesh(new THREE.CylinderGeometry(10.8, 10.8, 0.5, 28), poolWaterMat);
+    bPool.position.y = 0.2; bowlGrp.add(bPool);
+    // Tháp phóng cao 14.5m màu trắng hiện đại (Ảnh 6!)
+    [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2]].forEach(([tx, tz]) => {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 14.5, 6), copingMat);
+      p.position.set(8 + tx, 7.25, -12 + tz); p.castShadow = true; bowlGrp.add(p);
+    });
+    const bPlat = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.45, 5.6), copingMat); bPlat.position.set(8, 13.0, -12); bowlGrp.add(bPlat);
+    const bCanopy = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.4, 6.2), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+    bCanopy.position.set(8, 16.2, -12); bowlGrp.add(bCanopy);
+
+    // Ống phóng xanh dương-trắng lao từ tháp vào lòng phễu!
+    const chuteCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(8, 13.0, -10.5), new THREE.Vector3(6.5, 11.2, -5.5),
+      new THREE.Vector3(5.6, 8.2, -1.5),  new THREE.Vector3(6.4, 6.2, 2.5)
+    ]);
+    bowlGrp.add(new THREE.Mesh(
+      new THREE.TubeGeometry(chuteCurve, 32, 0.95, 10, false),
+      new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.22, emissive: 0x0284c7, emissiveIntensity: 0.2 })
+    ));
+
+    // CHIẾC PHỄU KHỔNG LỒ SỌC XANH-TRẮNG!
+    const bowlMat = new THREE.MeshStandardMaterial({ map: makeBowlTex(), side: THREE.DoubleSide, roughness: 0.25 });
+    const funnelRim = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 6.8, 2.4, 28, 1, true), bowlMat);
+    funnelRim.position.set(0, 6.2, 2.0); bowlGrp.add(funnelRim);
+    const funnelCone = new THREE.Mesh(new THREE.ConeGeometry(6.8, 3.6, 28, 1, true), bowlMat);
+    funnelCone.rotation.x = Math.PI; funnelCone.position.set(0, 3.2, 2.0); bowlGrp.add(funnelCone);
+    // 4 chân chống đỡ phễu
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 5.2, 6), scBlu);
+      leg.position.set(Math.cos(a) * 6.0, 2.6, 2.0 + Math.sin(a) * 6.0); bowlGrp.add(leg);
+    }
+    // Phao có người xoay xoáy liên tục trong lòng Phễu!
+    const bowlRider = new THREE.Group();
+    const brRing = new THREE.Mesh(new THREE.TorusGeometry(0.85, 0.3, 7, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+    brRing.rotation.x = Math.PI / 2; bowlRider.add(brRing);
+    const brHead = new THREE.Mesh(new THREE.SphereGeometry(0.28, 7, 7), swimmerSkin); brHead.position.y = 0.55; bowlRider.add(brHead);
+    bowlGrp.add(bowlRider);
+    scene.add(bowlGrp);
+
+    // 8D. DÒNG SÔNG LƯỜI XANH NGỌC + CẦU LAN CAN ĐỎ BẮC NGANG SÔNG (ẢNH 4!) + 8 NGƯỜI NGỒI PHAO TRÔI
+    const lazyOuter = new THREE.Mesh(new THREE.RingGeometry(10.5, 17.8, 40), poolWaterMat);
+    lazyOuter.rotation.x = -Math.PI / 2; lazyOuter.scale.set(1.12, 1.05, 1); lazyOuter.position.set(82, 0.46, -10); scene.add(lazyOuter);
+
+    // Cầu đi bộ cong lan can ĐỎ bắc ngang Sông Lười (Ảnh 4!)
+    const redRailMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 });
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10, x = 62 + t * 14, y = 0.75 + Math.sin(t * Math.PI) * 1.9;
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.28, 3.2), woodMat);
+      seg.position.set(x, y, -10); scene.add(seg);
+      [-1.45, 1.45].forEach((rz) => {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.95, 0.14), redRailMat);
+        post.position.set(x, y + 0.55, -10 + rz); scene.add(post);
+      });
+    }
+
+    const swimRings = [];
+    [0xfacc15, 0xf43f5e, 0xfacc15, 0xa855f7, 0x22c55e, 0xec4899, 0xfacc15, 0xfb923c].forEach((col, i) => {
+      const g = new THREE.Group();
+      const sr = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.36, 8, 14), new THREE.MeshStandardMaterial({ color: col }));
+      sr.rotation.x = Math.PI / 2; g.add(sr);
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), swimmerSkin); hd.position.y = 0.55; g.add(hd);
+      scene.add(g);
+      swimRings.push({ mesh: g, ang: (i / 8) * Math.PI * 2, spd: 0.24 });
+    });
+
+    // 8E. NÚI ĐÁ NHÂN TẠO RÊU XANH + THÁC NƯỚC + 2 ỐNG TRƯỢT XOẮN ỐC XANH-VÀNG (ẢNH 5!)
+    const rockMat1 = new THREE.MeshStandardMaterial({ color: 0x5b6777, roughness: 0.92, flatShading: true });
+    const rockMat2 = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.94, flatShading: true });
+    const mossMat  = new THREE.MeshStandardMaterial({ color: 0x3f7a2c, roughness: 0.9, flatShading: true });
+    const rockGrp = new THREE.Group(); rockGrp.position.set(84, 0.4, -40);
+    [
+      [0, 11, 0, 15, rockMat1], [-10, 7, 4, 10, rockMat2], [10, 8, -3, 11, rockMat1],
+      [-5, 6, -9, 9.5, rockMat2], [6, 5.5, 8.5, 8.5, rockMat1], [0, 20, -1, 8.5, rockMat2],
+      [-7, 13, 2, 6.5, mossMat], [8, 12, 2, 6.0, mossMat], [0, 16, 4, 5.2, mossMat]
+    ].forEach(([x, y, z, r, m]) => {
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), m);
+      b.scale.set(1.15, 0.92, 1.0); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true;
+      rockGrp.add(b);
+    });
+    const wfSheet = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 20),
+      new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.74, side: THREE.DoubleSide })
+    );
+    wfSheet.position.set(0, 10.2, 9.4); wfSheet.rotation.x = -0.34; rockGrp.add(wfSheet);
+    scene.add(rockGrp);
+
+    const waterfallDrops = [];
+    for (let i = 0; i < 24; i++) {
+      const m = new THREE.Mesh(fDropGeo, new THREE.MeshBasicMaterial({ color: 0xe0f2fe }));
+      scene.add(m); waterfallDrops.push({ mesh: m, xOff: (Math.random() - 0.5) * 4.6, phase: Math.random() });
+    }
+
+    function addSpiralSlide(cx, cz, col, phaseOff) {
+      const pts = [];
+      for (let i = 0; i <= 28; i++) {
+        const t = i / 28, a = phaseOff + t * Math.PI * 3.0, r = 3.8 + t * 5.2;
+        pts.push(new THREE.Vector3(cx + Math.cos(a) * r, 15.0 * (1 - t) + 1.0, cz + Math.sin(a) * r));
+      }
+      const tube = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.88, 8, false),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.24, emissive: col, emissiveIntensity: 0.18 })
+      );
+      tube.castShadow = true; glowingEmissives.push({ mat: tube.material, day: 0.04, night: 0.45 }); scene.add(tube);
+    }
+    addSpiralSlide(104, -22, 0x22c55e, 0);
+    addSpiralSlide(104, -22, 0xfacc15, Math.PI);
+
+    // =========================================================
+    // 9. KHU 3: VÒNG QUAY MẶT TRỜI + THÁP RƠI TỰ DO + TÀU LƯỢN + CON LẮC + RẠP XIẾC
+    // =========================================================
+    const ferrisGrp = new THREE.Group(); ferrisGrp.position.set(-96, 0.45, -24); ferrisGrp.rotation.y = 0.45;
+    const baseHallMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.55, emissive: 0xd97706, emissiveIntensity: 0.35 });
+    glowingEmissives.push({ mat: baseHallMat, day: 0.02, night: 0.65 });
+    const baseHall = new THREE.Mesh(new THREE.BoxGeometry(24, 7.2, 14), baseHallMat);
+    baseHall.position.y = 3.6; baseHall.castShadow = true; ferrisGrp.add(baseHall);
+    const hallRoof = new THREE.Mesh(new THREE.ConeGeometry(15.5, 4.0, 4), new THREE.MeshStandardMaterial({ color: 0x0f766e }));
+    hallRoof.rotation.y = Math.PI / 4; hallRoof.scale.set(1.25, 1, 0.78); hallRoof.position.y = 9.2; ferrisGrp.add(hallRoof);
+    const legMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.45, roughness: 0.4 });
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sx, sz]) => {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.85, 28, 8), legMat);
+      leg.position.set(sx * 6.0, 17, sz * 3.4); leg.rotation.z = sx * 0.3; leg.rotation.x = -sz * 0.14; leg.castShadow = true; ferrisGrp.add(leg);
+    });
+    const wheelHub = new THREE.Group(); wheelHub.position.set(0, 29.5, 0); ferrisGrp.add(wheelHub);
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x38bdf8, emissiveIntensity: 0.85 });
+    glowingEmissives.push({ mat: rimMat, day: 0.12, night: 1.65 });
+    const rim1 = new THREE.Mesh(new THREE.TorusGeometry(19, 0.4, 8, 44), rimMat); rim1.position.z = 1.6; wheelHub.add(rim1);
+    const rim2 = rim1.clone(); rim2.position.z = -1.6; wheelHub.add(rim2);
+    const innerRimMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xec4899, emissiveIntensity: 0.9 });
+    glowingEmissives.push({ mat: innerRimMat, day: 0.14, night: 1.7 });
+    wheelHub.add(new THREE.Mesh(new THREE.TorusGeometry(11, 0.32, 8, 32), innerRimMat));
+    const wheelCabins = [];
+    const cabPalette = [0xef4444, 0xf97316, 0xfacc15, 0x22c55e, 0x06b6d4, 0x3b82f6, 0xa855f7, 0xec4899];
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 19, 5), rimMat);
+      sp.position.set(Math.cos(ang) * 9.5, Math.sin(ang) * 9.5, 0); sp.rotation.z = ang - Math.PI / 2; wheelHub.add(sp);
+      const col = cabPalette[i % cabPalette.length];
+      const cm = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 });
+      glowingEmissives.push({ mat: cm, day: 0.08, night: 1.25 });
+      const ch = new THREE.Group(); ch.position.set(Math.cos(ang) * 19, Math.sin(ang) * 19, 0);
+      const bx = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.1, 2.5), cm); bx.position.y = -1.0; ch.add(bx);
+      wheelHub.add(ch); wheelCabins.push(ch);
+    }
+    scene.add(ferrisGrp);
+
+    // Tháp rơi tự do
+    const dropTower = new THREE.Group(); dropTower.position.set(-70, 0.45, -36);
+    const dtPoleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.45 });
+    glowingEmissives.push({ mat: dtPoleMat, day: 0.06, night: 1.1 });
+    const dtPole = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.8, 36, 10), dtPoleMat);
+    dtPole.position.y = 18; dtPole.castShadow = true; dropTower.add(dtPole);
+    const dtCrown = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 1.2, 2.2, 10), warmLEDMat);
+    dtCrown.position.y = 36.5; dropTower.add(dtCrown);
+    const dropCar = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.75, 8, 16), new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xf43f5e, emissiveIntensity: 0.85 }));
+    dropCar.rotation.x = Math.PI / 2; dropCar.position.y = 4; dropTower.add(dropCar);
+    scene.add(dropTower);
+
+    // Rạp xiếc cầu vồng
+    function makeRainbowCircusTex() {
+      const cvs = document.createElement('canvas'); cvs.width = 256; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      const cols = ['#2563eb', '#ffffff', '#facc15', '#ef4444', '#06b6d4', '#f97316', '#ffffff', '#1d4ed8'];
+      for (let i = 0; i < 16; i++) { ctx.fillStyle = cols[i % 8]; ctx.fillRect(i * 16, 0, 16, 128); }
+      return new THREE.CanvasTexture(cvs);
+    }
+    const circus = new THREE.Group(); circus.position.set(-72, 0.45, 50);
+    const cWall = new THREE.Mesh(new THREE.CylinderGeometry(11.8, 12.2, 4.4, 24), new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 }));
+    cWall.position.y = 2.2; cWall.castShadow = true; circus.add(cWall);
+    const cDome = new THREE.Mesh(new THREE.ConeGeometry(13.0, 7.6, 24), new THREE.MeshStandardMaterial({ map: makeRainbowCircusTex(), roughness: 0.55 }));
+    cDome.position.y = 8.2; cDome.castShadow = true; circus.add(cDome);
+    scene.add(circus);
+
+    // Đu quay ngựa gỗ + Con lắc + Tàu lượn
+    const carousel = new THREE.Group(); carousel.position.set(-100, 0.45, 46);
+    const carBase = new THREE.Mesh(new THREE.CylinderGeometry(6.6, 7.0, 0.9, 20), new THREE.MeshStandardMaterial({ color: 0xfef3c7 }));
+    carBase.position.y = 0.45; carousel.add(carBase);
+    const carouselSpin = new THREE.Group(); carousel.add(carouselSpin);
+    const carRoofMat = new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0xf97316, emissiveIntensity: 0.45 });
+    glowingEmissives.push({ mat: carRoofMat, day: 0.05, night: 0.9 });
+    const carRoof = new THREE.Mesh(new THREE.ConeGeometry(7.4, 3.6, 16), carRoofMat); carRoof.position.y = 7.6; carouselSpin.add(carRoof);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.2, 5), new THREE.MeshStandardMaterial({ color: 0xfde047 }));
+      rod.position.set(Math.cos(a) * 4.6, 3.3, Math.sin(a) * 4.6); carouselSpin.add(rod);
+      const hs = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.9, 1.4), new THREE.MeshStandardMaterial({ color: i % 2 ? 0xf43f5e : 0xffffff }));
+      hs.position.set(Math.cos(a) * 4.6, 2.2 + (i % 2) * 0.4, Math.sin(a) * 4.6); hs.rotation.y = -a; carouselSpin.add(hs);
+    }
+    scene.add(carousel);
+
+    const swingGrp = new THREE.Group(); swingGrp.position.set(-70, 0.45, 16);
+    [-3.5, 3.5].forEach((sx) => {
+      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.5, 15, 7), new THREE.MeshStandardMaterial({ color: 0xf43f5e }));
+      l.position.set(sx * 0.65, 7, 0); l.rotation.z = sx > 0 ? 0.25 : -0.25; swingGrp.add(l);
+    });
+    const swingArm = new THREE.Group(); swingArm.position.set(0, 13.5, 0);
+    const sBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 10, 6), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    sBeam.position.y = -5; swingArm.add(sBeam);
+    const sBoat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 7.2), new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.45 }));
+    sBoat.position.y = -10.2; swingArm.add(sBoat);
+    swingGrp.add(swingArm); scene.add(swingGrp);
+
+    // =========================================================
+    // TÀU LƯỢN SIÊU TỐC THẬT (RAY THÉP ĐÔI + TÀ VẸT + VÒNG XOAY 360° + 5 TOA + HÀNH KHÁCH GIƠ TAY!)
+    // =========================================================
+    const coasterGrp = new THREE.Group();
+    coasterGrp.position.set(-101, 0.45, 16);
+
+    // 1. Xây quỹ đạo khép kín gồm: Ga tàu -> Dốc kéo cao -> Đổ dốc mạnh -> Vòng xoay 360° -> Đồi sóng -> Về ga
+    const rawTrack = [];
+    // Helper thêm đoạn cong mềm với vector hướng lên (up) chuẩn vật lý
+    const loopCenter = new THREE.Vector3(-9.5, 9.6, 3.0);
+    const loopR = 6.2;
+    const preLoopPts = [
+      [10.5, 2.8,  14.0], [10.5, 2.8,   5.0], // Nhà ga lên tàu
+      [10.5, 7.2,  -4.0], [10.5, 13.5, -12.0], [10.0, 18.8, -17.0], // Dốc kéo Lift Hill cao 19m!
+      [3.0,  19.2, -20.5], [-5.5, 18.0, -19.5], [-10.8, 13.0, -14.0], // Khúc cua trên đỉnh & lao dốc
+      [-10.8, 6.2, -7.5], [-10.3, 3.4, -1.5] // Đáy dốc chuẩn bị vào vòng 360°
+    ];
+    const preCurve = new THREE.CatmullRomCurve3(preLoopPts.map(p => new THREE.Vector3(...p)));
+    const PRE_N = 90;
+    for (let i = 0; i < PRE_N; i++) {
+      const u = i / PRE_N;
+      const p = preCurve.getPointAt(u);
+      const t = preCurve.getTangentAt(u).normalize();
+      rawTrack.push({ p, t, up: new THREE.Vector3(0, 1, 0), isLoop: false });
+    }
+
+    // Vòng xoay 360° thẳng đứng (Vertical Loop) với độ lệch xoắn ngang nhẹ x: -10.3 -> -8.7 để không chạm ray
+    const LOOP_N = 52;
+    for (let i = 0; i <= LOOP_N; i++) {
+      const f = i / LOOP_N;
+      const theta = -Math.PI / 2 + f * Math.PI * 2; // từ đáy (-90°) quay tròn 360° về đáy (+270°)
+      const x = -10.3 + f * 1.8;
+      const y = loopCenter.y + Math.sin(theta) * loopR;
+      const z = loopCenter.z + Math.cos(theta) * loopR;
+      const p = new THREE.Vector3(x, y, z);
+      // Vector hướng tâm (hướng về tâm vòng) chính là vector Up vật lý khi tàu lộn ngược!
+      const up = new THREE.Vector3(0, loopCenter.y - y, loopCenter.z - z).normalize();
+      const t = new THREE.Vector3(0.04, Math.cos(theta), -Math.sin(theta)).normalize();
+      rawTrack.push({ p, t, up, isLoop: true });
+    }
+
+    // Đoạn thoát vòng 360° -> Đồi lượn Airtime -> Cua Nam về Nhà ga
+    const postLoopPts = [
+      [-8.5, 3.4, 7.0], [-7.5, 8.8, 13.5], [-3.0, 11.4, 18.5],
+      [4.0,  9.2, 19.5], [9.2,  5.2, 17.5], [10.5, 2.8, 14.0]
+    ];
+    const postCurve = new THREE.CatmullRomCurve3(postLoopPts.map(p => new THREE.Vector3(...p)));
+    const POST_N = 64;
+    for (let i = 1; i < POST_N; i++) {
+      const u = i / POST_N;
+      const p = postCurve.getPointAt(u);
+      const t = postCurve.getTangentAt(u).normalize();
+      rawTrack.push({ p, t, up: new THREE.Vector3(0, 1, 0), isLoop: false });
+    }
+
+    // Làm mượt vector tangent & orthonormal frame (Right, Up, Forward) trên toàn đường ray
+    const coasterFrames = [];
+    const TN = rawTrack.length;
+    for (let i = 0; i < TN; i++) {
+      const prev = rawTrack[(i - 1 + TN) % TN].p;
+      const curr = rawTrack[i].p;
+      const next = rawTrack[(i + 1) % TN].p;
+      const fwd = next.clone().sub(prev).normalize();
+      const rawUp = rawTrack[i].up.clone();
+      const right = new THREE.Vector3().crossVectors(rawUp, fwd).normalize();
+      const up = new THREE.Vector3().crossVectors(fwd, right).normalize();
+      coasterFrames.push({ p: curr, fwd, right, up, isLoop: rawTrack[i].isLoop });
+    }
+
+    // 2. Dựng 2 thanh ray thép song song + 1 thanh xương sống giữa + Tà vẹt ngang (InstancedMesh)
+    const GAUGE = 0.72; // nửa khổ ray -> khổ ray 1.44m
+    const leftPts = [], rightPts = [], spinePts = [];
+    coasterFrames.forEach((f) => {
+      leftPts.push(f.p.clone().addScaledVector(f.right, -GAUGE));
+      rightPts.push(f.p.clone().addScaledVector(f.right, GAUGE));
+      spinePts.push(f.p.clone().addScaledVector(f.up, -0.58));
+    });
+    const railRedMat = new THREE.MeshStandardMaterial({
+      color: 0xe11d48, roughness: 0.28, metalness: 0.55,
+      emissive: 0xbe123c, emissiveIntensity: 0.2
+    });
+    glowingEmissives.push({ mat: railRedMat, day: 0.04, night: 0.55 });
+    const spineMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.38, metalness: 0.5 });
+
+    const leftRailCurve = new THREE.CatmullRomCurve3(leftPts, true);
+    const rightRailCurve = new THREE.CatmullRomCurve3(rightPts, true);
+    const spineCurve = new THREE.CatmullRomCurve3(spinePts, true);
+    coasterGrp.add(new THREE.Mesh(new THREE.TubeGeometry(leftRailCurve, 220, 0.13, 6, true), railRedMat));
+    coasterGrp.add(new THREE.Mesh(new THREE.TubeGeometry(rightRailCurve, 220, 0.13, 6, true), railRedMat));
+    coasterGrp.add(new THREE.Mesh(new THREE.TubeGeometry(spineCurve, 220, 0.21, 6, true), spineMat));
+
+    // Khung vòng vàng gia cường cực nổi quanh Vòng xoay 360° (giống Ảnh 7 & 8!)
+    const loopRingMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15, roughness: 0.35, metalness: 0.45,
+      emissive: 0xf59e0b, emissiveIntensity: 0.25
+    });
+    glowingEmissives.push({ mat: loopRingMat, day: 0.05, night: 0.75 });
+    const loopArch = new THREE.Mesh(new THREE.TorusGeometry(loopR + 1.05, 0.42, 8, 40), loopRingMat);
+    loopArch.position.set(loopCenter.x + 0.1, loopCenter.y, loopCenter.z);
+    loopArch.rotation.y = Math.PI / 2;
+    coasterGrp.add(loopArch);
+
+    // Tà vẹt thép ngang nối 2 ray + xương sống (150 thanh tà vẹt bằng InstancedMesh — chuẩn tàu lượn thật!)
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.4, metalness: 0.45 });
+    const tieGeo = new THREE.BoxGeometry(GAUGE * 2.15, 0.14, 0.18);
+    const tieIM = new THREE.InstancedMesh(tieGeo, tieMat, TN);
+    const strutGeo = new THREE.BoxGeometry(0.14, 0.62, 0.14);
+    const strutIM = new THREE.InstancedMesh(strutGeo, spineMat, TN);
+    const tmpM = new THREE.Matrix4();
+    const tmpQ = new THREE.Quaternion();
+    const tmpScale = new THREE.Vector3(1, 1, 1);
+    coasterFrames.forEach((f, i) => {
+      tmpM.makeBasis(f.right, f.up, f.fwd);
+      tmpQ.setFromRotationMatrix(tmpM);
+      const posTie = f.p.clone().addScaledVector(f.up, -0.1);
+      tmpM.compose(posTie, tmpQ, tmpScale);
+      tieIM.setMatrixAt(i, tmpM);
+      const posStrut = f.p.clone().addScaledVector(f.up, -0.34);
+      tmpM.compose(posStrut, tmpQ, tmpScale);
+      strutIM.setMatrixAt(i, tmpM);
+    });
+    coasterGrp.add(tieIM);
+    coasterGrp.add(strutIM);
+
+    // 3. Hệ trụ thép xanh dương chữ A + giằng chéo đỡ đường ray (giống Ảnh 2, 5, 8!)
+    const supBlueMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.38, metalness: 0.55 });
+    for (let i = 0; i < TN; i += 12) {
+      const f = coasterFrames[i];
+      if (f.isLoop && f.p.y > 7.5) continue; // Không đâm xuyên lòng vòng xoay 360°
+      const h = f.p.y - 0.55;
+      if (h < 1.2) continue;
+      // Trụ đôi chữ A vững chắc
+      [-1, 1].forEach((side) => {
+        const topPt = f.p.clone().addScaledVector(f.up, -0.6);
+        const spread = Math.min(2.4, h * 0.14);
+        const botPt = new THREE.Vector3(topPt.x + f.right.x * side * spread, 0, topPt.z + f.right.z * side * spread);
+        const dir = topPt.clone().sub(botPt);
+        const len = dir.length();
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, len, 7), supBlueMat);
+        col.position.copy(botPt).addScaledVector(dir, 0.5);
+        col.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        col.castShadow = true;
+        coasterGrp.add(col);
+      });
+      // Thanh giằng ngang ở giữa các trụ cao
+      if (h > 6.5) {
+        const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, Math.min(2.6, h * 0.16), 6), supBlueMat);
+        brace.position.set(f.p.x, h * 0.48, f.p.z);
+        brace.rotation.z = Math.PI / 2;
+        coasterGrp.add(brace);
+      }
+    }
+
+    // 4. Nhà Ga Lên Tàu (Boarding Station Canopy) ngay đoạn thẳng x=10.5, z=5..14
+    const stGrp = new THREE.Group();
+    stGrp.position.set(10.5, 0, 9.5);
+    const stPlat = new THREE.Mesh(new THREE.BoxGeometry(5.8, 2.3, 11.5), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 }));
+    stPlat.position.y = 1.15; stGrp.add(stPlat);
+    [-2.5, 2.5].forEach((sx) => {
+      [-4.6, 0, 4.6].forEach((sz) => {
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 4.4, 6), supBlueMat);
+        p.position.set(sx, 4.4, sz); stGrp.add(p);
+      });
+    });
+    const stRoof = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.4, 3.4, 12.2, 12, 1, true, 0, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, side: THREE.DoubleSide, emissive: 0xd97706, emissiveIntensity: 0.25 })
+    );
+    stRoof.rotation.z = Math.PI / 2; stRoof.rotation.y = Math.PI / 2; stRoof.position.y = 5.4;
+    glowingEmissives.push({ mat: stRoof.material, day: 0.04, night: 0.65 });
+    stGrp.add(stRoof);
+    coasterGrp.add(stGrp);
+
+    // 5. ĐOÀN TÀU LƯỢN 5 TOA CHI TIẾT (MŨI KHÍ ĐỘNG HỌC + ĐÈN PHA + BÁNH RAY + 10 HÀNH KHÁCH GIƠ TAY HÒ REO!)
+    const coasterCars = [];
+    const carBodyMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.28, metalness: 0.35 });
+    const carTrimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.3 });
+    const seatMat    = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+    const barMat     = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.7, roughness: 0.25 });
+    const wheelMat   = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
+    const headLightM = new THREE.MeshBasicMaterial({ color: 0xe0f2fe });
+    const riderShirts = [0x38bdf8, 0xfacc15, 0x22c55e, 0xa855f7, 0xf97316, 0xec4899, 0x06b6d4, 0xfef08a, 0x84cc16, 0xf43f5e];
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xfcd5b5, roughness: 0.75 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1b18, roughness: 0.85 });
+
+    for (let cIdx = 0; cIdx < 5; cIdx++) {
+      const car = new THREE.Group();
+      const isLead = cIdx === 0;
+
+      // Khung gầm + 4 bánh thép bám đúng 2 thanh ray (khổ +-0.72)
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.24, 2.05), seatMat);
+      chassis.position.y = 0.26; car.add(chassis);
+      [-0.72, 0.72].forEach((wx) => {
+        [-0.65, 0.65].forEach((wz) => {
+          const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 8), wheelMat);
+          wh.rotation.z = Math.PI / 2; wh.position.set(wx, 0.16, wz); car.add(wh);
+        });
+      });
+
+      // Thân toa thể thao mở mui (đỏ - viền vàng)
+      const floor = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.28, 2.05), carBodyMat);
+      floor.position.y = 0.48; car.add(floor);
+      [-0.76, 0.76].forEach((sx) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 2.0), carBodyMat);
+        wall.position.set(sx, 0.82, 0); car.add(wall);
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 1.92), carTrimMat);
+        stripe.position.set(sx, 0.76, 0); car.add(stripe);
+      });
+      // Tựa lưng ghế đôi
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.82, 0.24), seatMat);
+      back.position.set(0, 0.96, -0.78); car.add(back);
+
+      // Thanh khóa an toàn phía trước (Lap Bar)
+      const lapBar = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.46, 6), barMat);
+      lapBar.rotation.z = Math.PI / 2; lapBar.position.set(0, 0.98, 0.42); car.add(lapBar);
+
+      if (isLead) {
+        // Mũi đầu tàu khí động học + Kính chắn gió + Đèn pha LED đôi!
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 0.95), carBodyMat);
+        nose.position.set(0, 0.62, 1.35); nose.rotation.x = 0.22; car.add(nose);
+        const noseTip = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.34, 0.52), carTrimMat);
+        noseTip.position.set(0, 0.52, 1.88); noseTip.rotation.x = 0.32; car.add(noseTip);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.38, 0.14), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.8 }));
+        visor.position.set(0, 1.06, 0.92); visor.rotation.x = -0.45; car.add(visor);
+        [-0.46, 0.46].forEach((hx) => {
+          const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.15, 0.08), headLightM);
+          hl.position.set(hx, 0.66, 1.98); car.add(hl);
+        });
+      } else {
+        // Khớp nối giữa các toa
+        const hitch = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.55), seatMat);
+        hitch.position.set(0, 0.38, 1.18); car.add(hitch);
+      }
+
+      // 2 Hành khách ngồi trên mỗi toa (áo nhiều màu + 2 tay giơ cao hò reo!)
+      const armPair = [];
+      [-0.38, 0.38].forEach((rx, rSide) => {
+        const rider = new THREE.Group();
+        rider.position.set(rx, 0.62, -0.22);
+        const torso = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 0.22, 0.62, 7),
+          new THREE.MeshStandardMaterial({ color: riderShirts[(cIdx * 2 + rSide) % riderShirts.length], roughness: 0.7 })
+        );
+        torso.position.y = 0.32; rider.add(torso);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 7), skinMat);
+        head.position.y = 0.78; rider.add(head);
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.21, 7, 6, 0, Math.PI * 2, 0, Math.PI * 0.55), hairMat);
+        hair.position.y = 0.81; rider.add(hair);
+        // 2 cánh tay giơ cao chữ V!
+        [-0.22, 0.22].forEach((ax) => {
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.52, 5), skinMat);
+          arm.position.set(ax, 0.86, 0.04);
+          arm.rotation.z = ax > 0 ? -0.32 : 0.32;
+          rider.add(arm);
+          armPair.push(arm);
+        });
+        car.add(rider);
+      });
+
+      coasterGrp.add(car);
+      coasterCars.push({ grp: car, arms: armPair });
+    }
+    scene.add(coasterGrp);
+
+    // =========================================================
+    // 10. KHU 4: NHÀ VÒM DOME + CỤM CẦU TRƯỢT + CẦU SKYWALK + VƯỜN HOA & PERGOLA
+    // =========================================================
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(5.5, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38, emissive: 0x38bdf8, emissiveIntensity: 0.25 })
+    );
+    dome.position.set(-54, 0.42, -80); scene.add(dome);
+    glowingEmissives.push({ mat: dome.material, day: 0.04, night: 0.55 });
+
+    [0xfacc15, 0x22c55e, 0xf97316, 0xef4444].forEach((col, i) => {
+      const kx = -34 + (i % 2) * 8, kz = -72 - Math.floor(i / 2) * 8;
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 3.8, 8), new THREE.MeshStandardMaterial({ color: 0xfef3c7 }));
+      t.position.set(kx, 2.3, kz); scene.add(t);
+      const rf = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.9, 8), new THREE.MeshStandardMaterial({ color: col }));
+      rf.position.set(kx, 5.1, kz); scene.add(rf);
+    });
+
+    const skyCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-64, 0.8, -64), new THREE.Vector3(-48, 5.4, -66),
+      new THREE.Vector3(-28, 6.2, -76), new THREE.Vector3(-12, 4.8, -66), new THREE.Vector3(-4, 0.8, -62)
+    ]);
+    const skyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.35, roughness: 0.38 });
+    glowingEmissives.push({ mat: skyMat, day: 0.05, night: 0.78 });
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(skyCurve, 48, 0.88, 7, false), skyMat));
+
+    // =========================================================
+    // 10B. TỔ HỢP CUNG THIẾU NHI & THÁP THIÊN VĂN (KIẾN TRÚC HIỆN ĐẠI VEN HỒ ĐIỀU HÒA!)
+    //      Bố trí tại (38, -73) sát bờ Bắc Hồ Điều Hòa + cạnh Sân chơi EPDM & Skywalk
+    // =========================================================
+    const palaceGrp = new THREE.Group();
+    palaceGrp.position.set(38, 0.42, -73);
+
+    // 1. Nền quảng trường lát gạch ô vuông hiện đại + thảm cỏ sóng uốn lượn ở sân giữa
+    function makePalacePlazaTex() {
+      const cvs = document.createElement('canvas'); cvs.width = 512; cvs.height = 512;
+      const ctx = cvs.getContext('2d');
+      ctx.fillStyle = '#d8dce3'; ctx.fillRect(0, 0, 512, 512);
+      ctx.fillStyle = '#c4cad4';
+      for (let y = 0; y < 512; y += 24) {
+        for (let x = 0; x < 512; x += 24) {
+          if (((x + y) / 24) % 2 === 0) ctx.fillRect(x + 2, y + 2, 20, 20);
+        }
+      }
+      ctx.fillStyle = '#3f8f29';
+      ctx.beginPath(); ctx.ellipse(256, 252, 130, 52, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath(); ctx.ellipse(230, 256, 42, 18, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#60a5fa';
+      ctx.beginPath(); ctx.ellipse(295, 248, 34, 15, -0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#334155'; ctx.lineWidth = 10;
+      ctx.beginPath(); ctx.arc(256, 256, 246, 0, Math.PI * 2); ctx.stroke();
+      return new THREE.CanvasTexture(cvs);
+    }
+    const palBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(25.5, 26.2, 0.32, 48),
+      new THREE.MeshStandardMaterial({ map: makePalacePlazaTex(), roughness: 0.8 })
+    );
+    palBase.position.y = 0.08; palBase.receiveShadow = true; palaceGrp.add(palBase);
+
+    const silverRoofMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.62, roughness: 0.28 });
+    const yellowWallTex = makeTowerTex('#d97706', '#fef08a', 0.55);
+    const yellowFacadeMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b, map: yellowWallTex, emissive: 0xf59e0b, emissiveMap: yellowWallTex,
+      emissiveIntensity: 0.35, roughness: 0.45
+    });
+    glowingEmissives.push({ mat: yellowFacadeMat, day: 0.04, night: 0.78 });
+    const glassBlueMat = new THREE.MeshStandardMaterial({
+      color: 0x0284c7, roughness: 0.18, metalness: 0.65,
+      emissive: 0x38bdf8, emissiveIntensity: 0.35
+    });
+    glowingEmissives.push({ mat: glassBlueMat, day: 0.05, night: 0.9 });
+    const terracottaMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.65 });
+
+    // 2. KHỐI NHÀ CHÍNH HÌNH CÁNH CUNG UỐN CONG (Mái bạc + Mặt tiền vàng kính + Hiên đỏ gạch)
+    const wingShape = new THREE.Shape();
+    const rOut = 21.5, rIn = 12.2;
+    const aStart = Math.PI * 0.14, aEnd = Math.PI * 0.92;
+    for (let i = 0; i <= 24; i++) {
+      const a = aStart + (i / 24) * (aEnd - aStart);
+      const x = Math.cos(a) * rOut, y = Math.sin(a) * rOut;
+      if (i === 0) wingShape.moveTo(x, y); else wingShape.lineTo(x, y);
+    }
+    for (let i = 24; i >= 0; i--) {
+      const a = aStart + (i / 24) * (aEnd - aStart);
+      const rMid = rIn + Math.sin((i / 24) * Math.PI) * 1.4;
+      wingShape.lineTo(Math.cos(a) * rMid, Math.sin(a) * rMid);
+    }
+    wingShape.closePath();
+
+    const wingBodyGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 6.2, bevelEnabled: false });
+    wingBodyGeo.rotateX(-Math.PI / 2);
+    const wingBody = new THREE.Mesh(wingBodyGeo, yellowFacadeMat);
+    wingBody.position.set(0, 0.25, 2.5);
+    wingBody.castShadow = true; wingBody.receiveShadow = true;
+    palaceGrp.add(wingBody);
+
+    const wingRoofGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.75, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.45, bevelSegments: 2 });
+    wingRoofGeo.rotateX(-Math.PI / 2);
+    const wingRoof = new THREE.Mesh(wingRoofGeo, silverRoofMat);
+    wingRoof.position.set(0, 6.45, 2.5);
+    wingRoof.castShadow = true;
+    palaceGrp.add(wingRoof);
+
+    const porchCurvePts = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = aStart + (i / 16) * (aEnd - aStart);
+      porchCurvePts.push(new THREE.Vector3(Math.cos(a) * 11.8, 3.0, 2.5 - Math.sin(a) * 11.8));
+    }
+    palaceGrp.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(porchCurvePts), 28, 0.55, 6, false), terracottaMat));
+
+    // 3. THÁP THIÊN VĂN KÍNH XANH CAO VÚT BÊN CÁNH TRÁI (Observatory Tower!)
+    const obsGrp = new THREE.Group();
+    obsGrp.position.set(-16.5, 0.25, -4.5);
+    const obsBase = new THREE.Mesh(new THREE.CylinderGeometry(4.0, 4.4, 6.8, 22), glassBlueMat);
+    obsBase.position.y = 3.4; obsBase.castShadow = true; obsGrp.add(obsBase);
+    [2.2, 4.6, 6.8].forEach((ry) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(4.25, 0.22, 6, 24), silverRoofMat);
+      ring.rotation.x = Math.PI / 2; ring.position.y = ry; obsGrp.add(ring);
+    });
+    const obsShaft = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.85, 21.5, 18), glassBlueMat);
+    obsShaft.position.y = 12.2; obsShaft.castShadow = true; obsGrp.add(obsShaft);
+    const obsDeck = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 3.8, 0.75, 24), silverRoofMat);
+    obsDeck.scale.set(1.25, 1, 0.85); obsDeck.position.set(1.2, 22.8, 0); obsDeck.castShadow = true; obsGrp.add(obsDeck);
+    const obsRimLED = new THREE.Mesh(new THREE.TorusGeometry(4.45, 0.14, 6, 28), archRibbonMat);
+    obsRimLED.rotation.x = Math.PI / 2; obsRimLED.scale.set(1.25, 0.85, 1); obsRimLED.position.set(1.2, 23.1, 0); obsGrp.add(obsRimLED);
+    const obsDome = new THREE.Mesh(
+      new THREE.SphereGeometry(2.15, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.45, roughness: 0.25 })
+    );
+    obsDome.position.set(-0.6, 23.1, 0); obsGrp.add(obsDome);
+    palaceGrp.add(obsGrp);
+
+    // 4. KHỐI NHÀ HÁT HẠT ĐẬU ĐÔI MÁI VÒM BẠC (Twin Silver-Dome Pavilion!)
+    const peanutGrp = new THREE.Group();
+    peanutGrp.position.set(0.5, 0.25, 9.8);
+
+    const bigDome = new THREE.Mesh(
+      new THREE.SphereGeometry(8.2, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      silverRoofMat
+    );
+    bigDome.scale.set(1.12, 0.72, 0.96); bigDome.position.set(4.5, 0.4, 0); bigDome.castShadow = true;
+    peanutGrp.add(bigDome);
+    const skylightRing = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.52, 6, 16), warmLEDMat);
+    skylightRing.rotation.x = Math.PI / 2; skylightRing.position.set(4.5, 4.9, 0);
+    peanutGrp.add(skylightRing);
+    const bigCap = new THREE.Mesh(new THREE.SphereGeometry(3.6, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), silverRoofMat);
+    bigCap.scale.set(1, 0.55, 1); bigCap.position.set(4.5, 5.1, 0);
+    peanutGrp.add(bigCap);
+
+    const smallDome = new THREE.Mesh(
+      new THREE.SphereGeometry(6.0, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      silverRoofMat
+    );
+    smallDome.scale.set(1.05, 0.72, 0.96); smallDome.position.set(-6.5, 0.4, 0.4); smallDome.castShadow = true;
+    peanutGrp.add(smallDome);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.25, 4.2), glassBlueMat);
+      fin.position.set(-6.5 + Math.cos(a) * 3.1, 3.1, 0.4 + Math.sin(a) * 3.1);
+      fin.rotation.y = -a + Math.PI / 2; fin.rotation.x = 0.42;
+      peanutGrp.add(fin);
+    }
+    const neckDome = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.2, 5.2, 16, 1, false, 0, Math.PI), silverRoofMat);
+    neckDome.rotation.z = Math.PI / 2; neckDome.position.set(-1.5, 0.6, 0.2);
+    peanutGrp.add(neckDome);
+
+    const walkLoop = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.75, 6, 36), terracottaMat);
+    walkLoop.rotation.x = Math.PI / 2; walkLoop.scale.set(1.32, 0.85, 1); walkLoop.position.set(-0.5, 1.5, 0.2);
+    peanutGrp.add(walkLoop);
+    palaceGrp.add(peanutGrp);
+
+    // 5. CẦU ĐI BỘ TRÊN CAO MÁI TRẮNG HÌNH CHỮ Y (White Y-Skybridge nối 2 khối nhà!)
+    const yMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, emissive: 0xe2e8f0, emissiveIntensity: 0.15 });
+    glowingEmissives.push({ mat: yMat, day: 0.02, night: 0.4 });
+    const yStem = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 8.5, 10), yMat);
+    yStem.rotation.x = Math.PI / 2; yStem.position.set(4.5, 4.2, -1.2); palaceGrp.add(yStem);
+    [-1, 1].forEach((side) => {
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.95, 4.2, 8), yMat);
+      arm.rotation.x = Math.PI / 2; arm.rotation.z = side * 0.55;
+      arm.position.set(4.5 + side * 1.4, 4.2, -6.4); palaceGrp.add(arm);
+    });
+
+    scene.add(palaceGrp);
+
+    // =========================================================
+    // 10C. CÔNG TRÌNH 2: NHÀ KÍNH THỰC VẬT & TRUNG TÂM TRIỂN LÃM (Góc Đông-Nam 48, 78)
+    //      Cân đối với Nhà Điều Hành + Shophouse phía Tây-Nam Cổng Chính!
+    // =========================================================
+    const glassHouseGrp = new THREE.Group();
+    glassHouseGrp.position.set(48, 0.42, 78);
+
+    // Nền sân tròn lát đá + bậc thềm LED vàng
+    const ghBase = new THREE.Mesh(new THREE.CylinderGeometry(13.2, 13.8, 0.45, 36), stoneMat);
+    ghBase.position.y = 0.18; ghBase.receiveShadow = true; glassHouseGrp.add(ghBase);
+    const ghRimLED = new THREE.Mesh(new THREE.TorusGeometry(13.2, 0.12, 6, 36), warmLEDMat);
+    ghRimLED.rotation.x = Math.PI / 2; ghRimLED.position.y = 0.42; glassHouseGrp.add(ghRimLED);
+
+    // 2 Vòm Kính Hiện Đại chồng lớp + Khung gân bạc + Ánh sáng ấm & cây xanh bên trong!
+    const glassDomeMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd, transparent: true, opacity: 0.62, roughness: 0.12, metalness: 0.55,
+      emissive: 0x0284c7, emissiveIntensity: 0.25
+    });
+    glowingEmissives.push({ mat: glassDomeMat, day: 0.04, night: 0.62 });
+
+    const ghMainDome = new THREE.Mesh(new THREE.SphereGeometry(8.6, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), glassDomeMat);
+    ghMainDome.scale.set(1.18, 0.92, 0.95); ghMainDome.position.set(1.5, 0.4, -0.5); ghMainDome.castShadow = true;
+    glassHouseGrp.add(ghMainDome);
+    // Các vòng khung thép bạc uốn qua vòm kính
+    for (let i = 0; i < 6; i++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(8.65, 0.16, 6, 28, Math.PI), silverRoofMat);
+      rib.scale.set(1.18, 0.92, 0.95); rib.rotation.y = (i / 6) * Math.PI; rib.position.set(1.5, 0.4, -0.5);
+      glassHouseGrp.add(rib);
+    }
+    // Khối vòm phụ đón khách bên trái nối liền + Mái cánh chim bạc
+    const ghSubDome = new THREE.Mesh(new THREE.SphereGeometry(5.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), silverRoofMat);
+    ghSubDome.scale.set(1.1, 0.72, 0.95); ghSubDome.position.set(-6.2, 0.4, 2.2); ghSubDome.castShadow = true;
+    glassHouseGrp.add(ghSubDome);
+    // Đèn trần & vườn thực vật bên trong vòm kính nhìn xuyên qua rất đẹp
+    const innerGlowCore = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.6, 2.4, 16), yellowFacadeMat);
+    innerGlowCore.position.set(1.5, 1.6, -0.5); glassHouseGrp.add(innerGlowCore);
+    const innerPlant = new THREE.Mesh(new THREE.DodecahedronGeometry(2.6, 1), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 }));
+    innerPlant.position.set(1.5, 4.1, -0.5); glassHouseGrp.add(innerPlant);
+    // Vòng hành lang đỏ gạch phía trước sảnh
+    const ghWalk = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.52, 6, 32, Math.PI * 1.15), terracottaMat);
+    ghWalk.rotation.x = Math.PI / 2; ghWalk.rotation.z = -0.25; ghWalk.position.set(0.5, 1.1, 0.5);
+    glassHouseGrp.add(ghWalk);
+    scene.add(glassHouseGrp);
+
+    // =========================================================
+    // 10D. CÔNG TRÌNH 3: NHÀ HÁT VỎ SÒ & RẠP CHIẾU PHIM 4D (Góc Tây-Bắc -94, -74)
+    //      Cân đối tam giác kiến trúc với Cung Thiếu Nhi (Đông-Bắc) & Nhà Kính (Đông-Nam)!
+    // =========================================================
+    const artsGrp = new THREE.Group();
+    artsGrp.position.set(-94, 0.42, -74);
+    artsGrp.rotation.y = 0.55; // Quay mặt tiền hướng chéo về trung tâm Hồ Điều Hòa
+
+    const artsBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(18.5, 19.2, 0.36, 42),
+      new THREE.MeshStandardMaterial({ map: makePalacePlazaTex(), roughness: 0.8 })
+    );
+    artsBase.position.y = 0.1; artsBase.receiveShadow = true; artsGrp.add(artsBase);
+
+    // Khối đế kính cong & tường vàng sáng ấm về đêm
+    const artsHall = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 12.6, 5.2, 28), yellowFacadeMat);
+    artsHall.scale.set(1.22, 1, 0.86); artsHall.position.set(0, 2.8, -1.0); artsHall.castShadow = true;
+    artsGrp.add(artsHall);
+
+    // 3 Cánh Mái Vỏ Sò Bạc xếp tầng uốn cong cực sang (phong cách Nhà Hát Hiện Đại!)
+    [
+      { x: 0,    y: 5.0, z: -2.5, r: 10.2, sx: 1.35, sy: 1.15, sz: 0.78, rotX: -0.18 },
+      { x: -5.5, y: 4.5, z:  2.8, r: 7.4,  sx: 1.15, sy: 0.95, sz: 0.75, rotX:  0.14 },
+      { x:  5.8, y: 4.5, z:  2.4, r: 7.8,  sx: 1.18, sy: 0.98, sz: 0.76, rotX:  0.12 }
+    ].forEach((sh) => {
+      const shell = new THREE.Mesh(
+        new THREE.SphereGeometry(sh.r, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        silverRoofMat
+      );
+      shell.scale.set(sh.sx, sh.sy, sh.sz);
+      shell.position.set(sh.x, sh.y, sh.z);
+      shell.rotation.x = sh.rotX;
+      shell.castShadow = true;
+      artsGrp.add(shell);
+      const edgeLED = new THREE.Mesh(new THREE.TorusGeometry(sh.r * 0.96, 0.14, 6, 28, Math.PI), archRibbonMat);
+      edgeLED.scale.set(sh.sx, sh.sy * 0.85, 1);
+      edgeLED.position.set(sh.x, sh.y + 0.3, sh.z + sh.r * sh.sz * 0.65);
+      artsGrp.add(edgeLED);
+    });
+
+    // Tháp Đèn Kính Xanh biểu tượng cao 17m ngay sảnh trước Nhà Hát
+    const artsSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 2.2, 16.5, 12), glassBlueMat);
+    artsSpire.position.set(-12.5, 8.6, 5.5); artsSpire.castShadow = true; artsGrp.add(artsSpire);
+    const artsHalo = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.16, 6, 20), warmLEDMat);
+    artsHalo.rotation.x = Math.PI / 2; artsHalo.position.set(-12.5, 14.5, 5.5); artsGrp.add(artsHalo);
+
+    // Hành lang cong đỏ gạch bao quanh sảnh đón
+    const artsWalk = new THREE.Mesh(new THREE.TorusGeometry(13.8, 0.62, 6, 36, Math.PI * 1.3), terracottaMat);
+    artsWalk.rotation.x = Math.PI / 2; artsWalk.rotation.z = -0.35; artsWalk.position.set(0, 1.3, 0.5);
+    artsGrp.add(artsWalk);
+
+    scene.add(artsGrp);
+
+    // =========================================================
+    // 10E. CÔNG TRÌNH 4: NHÀ HÀNG THỦY CUNG & DỊCH VỤ CÔNG VIÊN NƯỚC (Góc Đông-Nam 104, 79)
+    //      Mái sóng lượn bạc + Khối thủy cung kính xanh ngọc phát sáng rực rỡ cạnh Bể Tạo Sóng!
+    // =========================================================
+    const aquaGrp = new THREE.Group();
+    aquaGrp.position.set(104, 0.42, 79);
+
+    const aquaBase = new THREE.Mesh(new THREE.CylinderGeometry(14.8, 15.4, 0.4, 36), stoneMat);
+    aquaBase.position.y = 0.16; aquaBase.receiveShadow = true; aquaGrp.add(aquaBase);
+
+    // Khối nhà tròn kính xanh ngọc (Thủy cung) + sảnh vàng ấm
+    const aquaCore = new THREE.Mesh(new THREE.CylinderGeometry(9.6, 10.4, 5.4, 28), glassBlueMat);
+    aquaCore.scale.set(1.22, 1, 0.88); aquaCore.position.set(0, 2.9, 0); aquaCore.castShadow = true;
+    aquaGrp.add(aquaCore);
+    const aquaInner = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.2, 4.4, 20), yellowFacadeMat);
+    aquaInner.position.set(0, 2.5, 0); aquaGrp.add(aquaInner);
+
+    // Mái Sóng Biển kép bằng kim loại bạc uốn lượn + dải LED xanh dương
+    [-1, 1].forEach((side) => {
+      const waveRoof = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.2, 7.2, 23, 18, 1, true, 0, Math.PI),
+        silverRoofMat
+      );
+      waveRoof.rotation.z = Math.PI / 2;
+      waveRoof.scale.set(0.55, 1, 0.85);
+      waveRoof.position.set(0, 5.4, side * 3.8);
+      waveRoof.castShadow = true;
+      aquaGrp.add(waveRoof);
+    });
+    const aquaCrownLED = new THREE.Mesh(new THREE.TorusGeometry(10.8, 0.16, 6, 36), archRibbonMat);
+    aquaCrownLED.rotation.x = Math.PI / 2; aquaCrownLED.scale.set(1.22, 0.88, 1); aquaCrownLED.position.y = 5.75;
+    aquaGrp.add(aquaCrownLED);
+
+    // Vòm kính chóp thủy cung trên đỉnh + hành lang đỏ gạch
+    const aquaTopDome = new THREE.Mesh(new THREE.SphereGeometry(5.2, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), glassDomeMat);
+    aquaTopDome.position.y = 5.8; aquaGrp.add(aquaTopDome);
+    const aquaWalk = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.55, 6, 34, Math.PI * 1.25), terracottaMat);
+    aquaWalk.rotation.x = Math.PI / 2; aquaWalk.rotation.z = 0.5; aquaWalk.position.y = 1.2;
+    aquaGrp.add(aquaWalk);
+    scene.add(aquaGrp);
+
+    // =========================================================
+    // 10F. CÔNG TRÌNH 5: NHÀ TRƯNG BÀY CÔNG NGHỆ XANH & NĂNG LƯỢNG MẶT TRỜI (Góc Đông-Bắc 102, -77)
+    //      Kiến trúc Rotunda 2 tầng kính-bạc + Cánh mái pin mặt trời nghiêng (chuẩn chủ đề Tiết kiệm điện!)
+    // =========================================================
+    const ecoHubGrp = new THREE.Group();
+    ecoHubGrp.position.set(102, 0.42, -77);
+    ecoHubGrp.rotation.y = -0.45;
+
+    const ecoBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(15.6, 16.2, 0.38, 40),
+      new THREE.MeshStandardMaterial({ map: makePalacePlazaTex(), roughness: 0.8 })
+    );
+    ecoBase.position.y = 0.12; ecoBase.receiveShadow = true; ecoHubGrp.add(ecoBase);
+
+    // Tầng 1 khối kính vàng ấm + Tầng 2 khối Rotunda bạc nhô rộng hiện đại
+    const ecoFloor1 = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 9.8, 4.4, 28), yellowFacadeMat);
+    ecoFloor1.position.y = 2.4; ecoFloor1.castShadow = true; ecoHubGrp.add(ecoFloor1);
+    const ecoFloor2 = new THREE.Mesh(new THREE.CylinderGeometry(11.4, 10.6, 3.6, 32), glassBlueMat);
+    ecoFloor2.position.y = 6.2; ecoFloor2.castShadow = true; ecoHubGrp.add(ecoFloor2);
+
+    // Mái đĩa bạc rộng + Cánh mái pin năng lượng mặt trời xanh đậm bóng kính
+    const ecoRoofDisk = new THREE.Mesh(new THREE.CylinderGeometry(12.8, 12.2, 0.75, 36), silverRoofMat);
+    ecoRoofDisk.position.y = 8.2; ecoRoofDisk.castShadow = true; ecoHubGrp.add(ecoRoofDisk);
+    const ecoRoofLED = new THREE.Mesh(new THREE.TorusGeometry(12.6, 0.16, 6, 36), warmLEDMat);
+    ecoRoofLED.rotation.x = Math.PI / 2; ecoRoofLED.position.y = 8.55; ecoHubGrp.add(ecoRoofLED);
+
+    const solarMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.78, roughness: 0.18, emissive: 0x1d4ed8, emissiveIntensity: 0.25 });
+    glowingEmissives.push({ mat: solarMat, day: 0.05, night: 0.5 });
+    for (let i = 0; i < 3; i++) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.22, 3.2), solarMat);
+      panel.position.set(0, 9.2 + i * 0.2, -4.4 + i * 4.4);
+      panel.rotation.x = 0.22;
+      ecoHubGrp.add(panel);
+    }
+
+    // Vòm kính trung tâm & hành lang cong đỏ gạch
+    const ecoSkyDome = new THREE.Mesh(new THREE.SphereGeometry(4.6, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), glassDomeMat);
+    ecoSkyDome.position.set(0, 8.6, 0); ecoHubGrp.add(ecoSkyDome);
+    const ecoWalk = new THREE.Mesh(new THREE.TorusGeometry(12.8, 0.55, 6, 36, Math.PI * 1.4), terracottaMat);
+    ecoWalk.rotation.x = Math.PI / 2; ecoWalk.rotation.z = -0.6; ecoWalk.position.y = 1.25;
+    ecoHubGrp.add(ecoWalk);
+    scene.add(ecoHubGrp);
+
+    // =========================================================
+    // 10G. CÔNG TRÌNH 6: NHÀ ĐÓN KHÁCH & BẢO TÀNG CÁNH BUỒM (Góc Dưới-Trái -104, 79)
+    //      Đối xứng hoàn hảo với Nhà Hàng Thủy Cung (104, 79) ở góc Dưới-Phải!
+    // =========================================================
+    const westHallGrp = new THREE.Group();
+    westHallGrp.position.set(-104, 0.42, 79);
+    westHallGrp.rotation.y = 0.28;
+
+    const whBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(14.6, 15.2, 0.38, 36),
+      new THREE.MeshStandardMaterial({ map: makePalacePlazaTex(), roughness: 0.8 })
+    );
+    whBase.position.y = 0.14; whBase.receiveShadow = true; westHallGrp.add(whBase);
+
+    // Khối nhà kính cong 2 tầng + lõi vàng ấm
+    const whBody = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 10.2, 5.2, 26), yellowFacadeMat);
+    whBody.scale.set(1.22, 1, 0.86); whBody.position.y = 2.8; whBody.castShadow = true;
+    westHallGrp.add(whBody);
+    const whGlass = new THREE.Mesh(new THREE.CylinderGeometry(10.0, 10.0, 2.4, 26), glassBlueMat);
+    whGlass.scale.set(1.22, 1, 0.86); whGlass.position.y = 4.2; westHallGrp.add(whGlass);
+
+    // 2 Mái Cánh Buồm Bạc cong vút giao nhau + viền LED xanh dương
+    [-1, 1].forEach((s) => {
+      const sailRoof = new THREE.Mesh(
+        new THREE.SphereGeometry(8.6, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.48),
+        silverRoofMat
+      );
+      sailRoof.scale.set(1.25, 0.72, 0.85);
+      sailRoof.position.set(s * 3.4, 5.0, s * 1.0);
+      sailRoof.rotation.z = -s * 0.16;
+      sailRoof.castShadow = true;
+      westHallGrp.add(sailRoof);
+    });
+    const whLED = new THREE.Mesh(new THREE.TorusGeometry(11.0, 0.15, 6, 36), archRibbonMat);
+    whLED.rotation.x = Math.PI / 2; whLED.scale.set(1.22, 0.86, 1); whLED.position.y = 5.45;
+    westHallGrp.add(whLED);
+    const whWalk = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.55, 6, 34, Math.PI * 1.25), terracottaMat);
+    whWalk.rotation.x = Math.PI / 2; whWalk.rotation.z = -0.35; whWalk.position.y = 1.2;
+    westHallGrp.add(whWalk);
+    scene.add(westHallGrp);
+
+    // =========================================================
+    // 10H. CÔNG TRÌNH 7: NHÀ VÉ & CAFÉ KÍNH LỐI VÀO CÔNG VIÊN (-44, 56)
+    //      Nằm ngay sát trục lối đi vào phía trên Trạm Điều Hành, đón khách hướng về Hồ!
+    // =========================================================
+    const entryPavGrp = new THREE.Group();
+    entryPavGrp.position.set(-44, 0.42, 56);
+    entryPavGrp.rotation.y = 0.35;
+
+    const epBase = new THREE.Mesh(new THREE.CylinderGeometry(8.8, 9.2, 0.36, 30), stoneMat);
+    epBase.position.y = 0.14; epBase.receiveShadow = true; entryPavGrp.add(epBase);
+
+    const epCore = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.0, 4.2, 22), yellowFacadeMat);
+    epCore.scale.set(1.25, 1, 0.88); epCore.position.y = 2.3; epCore.castShadow = true;
+    entryPavGrp.add(epCore);
+    const epGlass = new THREE.Mesh(new THREE.CylinderGeometry(6.1, 6.1, 1.8, 22), glassBlueMat);
+    epGlass.scale.set(1.25, 1, 0.88); epGlass.position.y = 3.2; entryPavGrp.add(epGlass);
+
+    // Mái vòm bạc hiện đại nhô rộng che nắng mưa + vòng LED vàng ấm
+    const epRoof = new THREE.Mesh(new THREE.CylinderGeometry(8.2, 7.6, 0.65, 28), silverRoofMat);
+    epRoof.scale.set(1.22, 1, 0.88); epRoof.position.y = 4.65; epRoof.castShadow = true;
+    entryPavGrp.add(epRoof);
+    const epDome = new THREE.Mesh(new THREE.SphereGeometry(3.8, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.48), glassDomeMat);
+    epDome.position.y = 4.95; entryPavGrp.add(epDome);
+    const epLED = new THREE.Mesh(new THREE.TorusGeometry(8.1, 0.14, 6, 30), warmLEDMat);
+    epLED.rotation.x = Math.PI / 2; epLED.scale.set(1.22, 0.88, 1); epLED.position.y = 4.95;
+    entryPavGrp.add(epLED);
+    const epWalk = new THREE.Mesh(new THREE.TorusGeometry(7.6, 0.42, 6, 26, Math.PI * 1.2), terracottaMat);
+    epWalk.rotation.x = Math.PI / 2; epWalk.rotation.z = -0.3; epWalk.position.y = 1.0;
+    entryPavGrp.add(epWalk);
+    scene.add(entryPavGrp);
+
+    // =========================================================
+    // 11. CÂY XANH ĐA TẦNG + HOA ANH ĐÀO + BỤI HOA + GHẾ ĐÁ (INSTANCEDMESH — 260+ CÂY SIÊU MƯỢT!)
+    // =========================================================
+    const treePlacements = [];
+    function tryAddTree(x, z, s, kind) {
+      // Tránh đặt cây rơi vào hồ nước, bể tạo sóng hoặc sông lười
+      const dLake = Math.hypot(x / 46, (z + 5) / 39);
+      if (dLake < 1.0) return; // Giữ mặt hồ & Đảo Tổ Hợp Trung Tâm thoáng đẹp
+      if (Math.hypot((x - 76) / 23, (z - 46) / 18) < 1.0) return; // Bể tạo sóng
+      if (Math.hypot(x - 62, z - 22) < 13.5) return;              // Bể Lâu đài nước trẻ em
+      if (Math.hypot(x - 104, z - 14) < 13.5) return;             // Bể Phễu trượt nước
+      if (Math.hypot(x - 38, z + 73) < 28.0) return;              // Tổ hợp Cung Thiếu Nhi & Tháp Thiên Văn
+      if (Math.hypot(x - 48, z - 78) < 15.8) return;              // Nhà Kính Thực Vật & Triển Lãm
+      if (Math.hypot(x + 94, z + 74) < 20.5) return;              // Nhà Hát Vỏ Sò & Rạp 4D
+      if (Math.hypot(x - 104, z - 79) < 17.2) return;             // Nhà Hàng Thủy Cung Đông-Nam
+      if (Math.hypot(x - 102, z + 77) < 17.8) return;             // Nhà Trưng Bày Công Nghệ Xanh Đông-Bắc
+      if (Math.hypot(x + 104, z - 79) < 17.0) return;             // Nhà Đón Khách Cánh Buồm Tây-Nam
+      if (Math.hypot(x + 44, z - 56) < 10.6) return;              // Nhà Vé & Café Lối Vào
+      if (Math.hypot((x - 82) / 21, (z + 10) / 20) < 1.0 && Math.hypot(x - 82, z + 10) > 9.5) return; // Sông lười
+      treePlacements.push({ x, z, s, kind }); // kind: 0=xanh đậm, 1=xanh tươi, 2=hoa anh đào hồng, 3=phượng cam/vàng
+    }
+
+    // Viền ngoài công viên dày xanh mướt (2 hàng so le)
+    for (let x = -120; x <= 120; x += 11) {
+      if (Math.abs(x) > 19) tryAddTree(x, 96, 1.15 + (Math.abs(x) % 3) * 0.16, Math.abs(x) % 4 === 0 ? 2 : (Math.abs(x) % 2));
+      if (Math.abs(x) > 13) tryAddTree(x, -96, 1.2 + (Math.abs(x) % 3) * 0.15, (Math.abs(x) + 1) % 5 === 0 ? 3 : (Math.abs(x) % 2));
+    }
+    for (let z = -88; z <= 88; z += 11) {
+      tryAddTree(-121, z, 1.15 + (Math.abs(z) % 3) * 0.15, Math.abs(z) % 5 === 0 ? 2 : (Math.abs(z) % 2));
+      tryAddTree(121, z, 1.2 + (Math.abs(z) % 3) * 0.15, Math.abs(z) % 4 === 0 ? 3 : (Math.abs(z) % 2));
+    }
+    // Ven hồ & đường chạy bộ (xen kẽ cây xanh + anh đào hồng rủ bóng xuống mặt nước!)
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2;
+      if (Math.abs(Math.sin(a)) < 0.16 && Math.cos(a) > 0) continue;
+      if (Math.abs(Math.cos(a)) < 0.16 && Math.sin(a) > 0) continue;
+      const rX = 56 + (i % 2) * 4, rZ = 49 + (i % 2) * 3.5;
+      tryAddTree(Math.cos(a) * rX, -5 + Math.sin(a) * rZ, 1.05 + (i % 3) * 0.2, i % 5 === 0 ? 2 : (i % 7 === 0 ? 3 : i % 2));
+    }
+    // Rừng cây, đảo hồ, đảo sông lười, sườn núi đá & xen kẽ các khoảng cỏ trống
+    [
+      [-7, -9, 1.0, 2], [7, -10, 1.1, 0], [-6, 1, 0.95, 1], [6, -1, 0.9, 2],
+      [82, 8, 1.1, 1], [79, 13, 0.95, 0], [85, 4, 1.0, 2],
+      [75, -34, 0.9, 0], [93, -38, 0.95, 1], [84, -48, 1.1, 0], [72, -46, 1.0, 2],
+      [-48, 66, 1.15, 0], [-56, 74, 1.1, 2], [44, 64, 1.1, 1], [56, 68, 1.15, 3],
+      [-32, 48, 1.0, 2], [32, 48, 1.0, 2], [-46, 36, 1.1, 0], [46, 36, 1.1, 1],
+      [-52, -48, 1.15, 0], [-62, -56, 1.1, 2], [46, -48, 1.2, 1], [64, -56, 1.15, 0],
+      [18, -64, 1.05, 2], [-18, -60, 1.0, 1], [34, -56, 1.1, 0], [66, -64, 1.15, 3],
+      [-92, 68, 1.1, 1], [-108, 66, 1.2, 0], [108, 68, 1.15, 1], [94, 72, 1.05, 2],
+      [114, -34, 1.15, 0], [114, -64, 1.2, 1], [-114, -40, 1.15, 0], [-114, -74, 1.2, 2],
+      [-36, 86, 0.95, 1], [36, 86, 0.95, 2], [-86, 86, 1.05, 0], [86, 86, 1.05, 1]
+    ].forEach(([x, z, s, k]) => tryAddTree(x, z, s, k));
+
+    // Render toàn bộ cây đa tầng bằng InstancedMesh (4 tán lá tự nhiên mỗi cây!)
+    const dummy = new THREE.Object3D();
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.38, 3.0, 6);
+    const trunkIM = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 }), treePlacements.length);
+    trunkIM.castShadow = true;
+    treePlacements.forEach((t, i) => {
+      dummy.position.set(t.x, 0.4 + 1.5 * t.s, t.z);
+      dummy.scale.set(t.s, t.s, t.s);
+      dummy.rotation.set(0, i * 1.1, 0);
+      dummy.updateMatrix();
+      trunkIM.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(trunkIM);
+
+    const canopyGeo = new THREE.DodecahedronGeometry(1.75, 1);
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, flatShading: true });
+    const canopyIM = new THREE.InstancedMesh(canopyGeo, canopyMat, treePlacements.length * 4);
+    canopyIM.castShadow = true;
+    const canopyPalettes = [
+      [0x15803d, 0x166534, 0x1e8e3e, 0x14532d], // Xanh đậm rừng
+      [0x22c55e, 0x16a34a, 0x4ade80, 0x15803d], // Xanh tươi lá non
+      [0xf472b6, 0xf9a8d4, 0xec4899, 0xfbcfe8], // Hoa Anh Đào hồng!
+      [0xfb923c, 0xf59e0b, 0xef4444, 0xfbbf24]  // Phượng vĩ / Chuông vàng!
+    ];
+    const tmpColor = new THREE.Color();
+    const clusterOffs = [[0, 3.8, 0, 1.15], [1.1, 3.1, 0.7, 0.85], [-1.0, 3.2, 0.6, 0.88], [0.1, 3.0, -1.1, 0.86]];
+    let ci = 0;
+    treePlacements.forEach((t, idx) => {
+      const pal = canopyPalettes[t.kind];
+      clusterOffs.forEach(([ox, oy, oz, os], j) => {
+        dummy.position.set(t.x + ox * t.s, 0.4 + oy * t.s, t.z + oz * t.s);
+        dummy.scale.set(t.s * os, t.s * os * 0.88, t.s * os);
+        dummy.rotation.set((idx + j) * 0.4, (idx + j) * 0.9, 0);
+        dummy.updateMatrix();
+        canopyIM.setMatrixAt(ci, dummy.matrix);
+        tmpColor.setHex(pal[(idx + j) % pal.length]);
+        canopyIM.setColorAt(ci, tmpColor);
+        ci++;
+      });
+    });
+    canopyIM.instanceColor.needsUpdate = true;
+    scene.add(canopyIM);
+
+    // 140 Bụi hoa thấp ven lối đi & ven hồ (InstancedMesh)
+    const bushGeo = new THREE.DodecahedronGeometry(0.95, 0);
+    const bushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, flatShading: true });
+    const bushCoords = [];
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      bushCoords.push([Math.cos(a) * 44.5, -5 + Math.sin(a) * 38, i % 5]);
+    }
+    for (let i = 0; i < 36; i++) {
+      const x = -112 + (i * 6.4);
+      if (Math.abs(x) > 17) bushCoords.push([x, 89, i % 5]);
+      if (Math.abs(x) > 12) bushCoords.push([x, -89, (i + 2) % 5]);
+    }
+    const bushIM = new THREE.InstancedMesh(bushGeo, bushMat, bushCoords.length);
+    const bushCols = [0x16a34a, 0x22c55e, 0xf43f5e, 0xfacc15, 0xc084fc];
+    bushCoords.forEach(([x, z, k], i) => {
+      dummy.position.set(x, 0.75, z);
+      dummy.scale.set(1.2, 0.72, 1.2);
+      dummy.rotation.set(0, i, 0);
+      dummy.updateMatrix();
+      bushIM.setMatrixAt(i, dummy.matrix);
+      tmpColor.setHex(bushCols[k]);
+      bushIM.setColorAt(i, tmpColor);
+    });
+    bushIM.instanceColor.needsUpdate = true;
+    scene.add(bushIM);
+
+    // =========================================================
+    // 12. XE CHẠY 4 ĐẠI LỘ + NGƯỜI CHẠY BỘ QUANH HỒ
+    // =========================================================
+    function sampleOuterRoad(t) {
+      const p = ((t % 1) + 1) % 1, rx = 137, rz = 114, w = rx * 2, h = rz * 2, per = 2 * (w + h);
+      let d = p * per;
+      if (d < w) return { x: -rx + d, z: rz, yaw: Math.PI / 2 };
+      d -= w;
+      if (d < h) return { x: rx, z: rz - d, yaw: Math.PI };
+      d -= h;
+      if (d < w) return { x: rx - d, z: -rz, yaw: -Math.PI / 2 };
+      d -= w;
+      return { x: -rx, z: -rz + d, yaw: 0 };
+    }
+    const streetCars = [];
+    [0xef4444, 0x3b82f6, 0xf8fafc, 0xf59e0b, 0x10b981, 0x8b5cf6, 0xe11d48, 0x06b6d4, 0xf8fafc, 0x3b82f6, 0xfacc15, 0x10b981, 0xef4444, 0x94a3b8].forEach((col, i) => {
+      const c = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 4.5), new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 }));
+      b.position.y = 0.55; c.add(b);
+      const cb = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.65, 2.2), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+      cb.position.set(0, 1.25, -0.2); c.add(cb);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.25, 0.12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      hl.position.set(0, 0.55, 2.26); c.add(hl);
+      scene.add(c);
+      streetCars.push({ mesh: c, t: i / 14, spd: 0.011 + (i % 3) * 0.0025 });
+    });
+
+    const joggers = [];
+    const jCols = [0x38bdf8, 0xf43f5e, 0xa855f7, 0xfacc15, 0x22c55e, 0xfb923c];
+    for (let i = 0; i < 18; i++) {
+      const j = new THREE.Group();
+      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 1.05, 6), new THREE.MeshStandardMaterial({ color: jCols[i % 6] }));
+      t.position.y = 0.85; j.add(t);
+      const hd = new THREE.Mesh(new THREE.SphereGeometry(0.24, 6, 6), new THREE.MeshStandardMaterial({ color: 0xfde68a }));
+      hd.position.y = 1.58; j.add(hd);
+      scene.add(j);
+      joggers.push({ mesh: j, ang: (i / 18) * Math.PI * 2, dir: i % 2 ? -1 : 1, spd: 0.10 + (i % 3) * 0.025 });
+    }
+
+    // =========================================================
+    // 13. 36 CỘT ĐÈN CÔNG VIÊN (No1..No36) VỚI QUẦNG SÁNG VÀNG ẤM DỊU!
+    // =========================================================
+    function makeWarmGlowTex() {
+      const cvs = document.createElement('canvas');
+      cvs.width = 128; cvs.height = 128;
+      const ctx = cvs.getContext('2d');
+      const g = ctx.createRadialGradient(64, 64, 3, 64, 64, 62);
+      g.addColorStop(0,   'rgba(255, 224, 130, 0.85)');
+      g.addColorStop(0.32,'rgba(251, 176, 59, 0.38)');
+      g.addColorStop(0.68,'rgba(245, 158, 11, 0.12)');
+      g.addColorStop(1,   'rgba(245, 158, 11, 0.0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+      return new THREE.CanvasTexture(cvs);
+    }
+    const warmGlowTex = makeWarmGlowTex();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 });
+    const lampObjects = {};
+
+    function closeAllPopups() {
+      state.openPopupId = null;
+      Object.values(lampObjects).forEach((o) => o.popup.classList.remove('open'));
+    }
+
+    LAMP_DEFS.forEach((c) => {
+      const isFlood = c.style === 'flood';
+      const poleH = isFlood ? 12.2 : 7.5;
+      const grp = new THREE.Group();
+      grp.position.set(c.x, 0.36, c.z);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.27, poleH, 7), poleMat);
+      pole.position.y = poleH / 2; pole.castShadow = true; grp.add(pole);
+
+      const bulbMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, emissive: 0xffb347, emissiveIntensity: 0 });
+      if (isFlood) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.3, 0.4), poleMat); bar.position.y = poleH; grp.add(bar);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.65, 0.5), bulbMat); head.position.y = poleH - 0.15; grp.add(head);
+      } else {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.13, 0.13), poleMat); arm.position.y = poleH - 0.15; grp.add(arm);
+        [-1.05, 1.05].forEach((bx) => {
+          const b = new THREE.Mesh(new THREE.SphereGeometry(0.42, 9, 9), bulbMat); b.position.set(bx, poleH + 0.15, 0); grp.add(b);
+        });
+      }
+
+      const glowPoolMat = new THREE.MeshBasicMaterial({
+        map: warmGlowTex, transparent: true, opacity: 0.0,
+        blending: THREE.AdditiveBlending, depthWrite: false
+      });
+      const glowSize = isFlood ? 28 : 19;
+      const glowPool = new THREE.Mesh(new THREE.PlaneGeometry(glowSize, glowSize), glowPoolMat);
+      glowPool.rotation.x = -Math.PI / 2; glowPool.position.y = 0.22;
+      grp.add(glowPool);
+
+      const anchor = document.createElement('div');
+      anchor.className = 'lamp-anchor';
+
+      const pin = document.createElement('button');
+      pin.type = 'button';
+      pin.className = 'lamp-pin' + (c.realNode ? ' is-real' : '');
+      pin.innerHTML = `<span class="pin-dot"></span><span>${c.id}</span>`;
+      pin.title = c.realNode ? `${c.id} (Mạch STM32 thật · Node 0${c.realNode})` : `${c.id} (${c.zone})`;
+
+      const popup = document.createElement('div');
+      popup.className = 'lamp-popup' + (c.realNode ? ' real-card' : '');
+      const badgeHtml = c.realNode
+        ? `<span class="lp-badge real">MẠCH THẬT · N0${c.realNode}</span>`
+        : `<span class="lp-badge virt">Mở rộng</span>`;
+      popup.innerHTML = `
+        <div class="lp-head">
+          <span>${c.id}${badgeHtml}</span>
+          <button type="button" class="lp-close" data-close>✕</button>
+        </div>
+        <div class="lp-zone">${c.zone}</div>
+        <div class="lp-row"><span data-status-txt>Tắt</span><span class="lp-sim" data-sim-time>RTC 18:15</span></div>
+        <div class="lp-row"><span>Mức sáng</span><span class="lp-val" data-bright-txt>Tắt</span></div>
+        <div class="lp-controls">
+          <button type="button" class="lp-toggle off" data-toggle>Bật đèn</button>
+        </div>
+        <button type="button" class="lp-detail" data-detail>Chi tiết PZEM / DHT11</button>
+      `;
+
+      anchor.appendChild(popup);
+      anchor.appendChild(pin);
+
+      pin.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (state.multiSelect) {
+          if (state.selectedIds.has(c.id)) state.selectedIds.delete(c.id);
+          else state.selectedIds.add(c.id);
+          refreshAllUI();
+        } else {
+          const wasOpen = state.openPopupId === c.id;
+          closeAllPopups();
+          if (!wasOpen) {
+            state.openPopupId = c.id;
+            popup.classList.add('open');
+          }
+        }
+      });
+
+      popup.querySelector('[data-close]').addEventListener('click', (e) => { e.stopPropagation(); closeAllPopups(); });
+      popup.querySelector('[data-toggle]').addEventListener('click', (e) => {
+        e.stopPropagation();
+        const cur = state.lamps[c.id];
+        if (cur.tripped) { cur.tripped = false; setLampState([c.id], true, 100, true); }
+        else setLampState([c.id], !cur.on, !cur.on ? 100 : 0, true);
+      });
+      popup.querySelector('[data-detail]').addEventListener('click', (e) => { e.stopPropagation(); openDetailModal(c.id); });
+
+      const cssObj = new CSS2DObject(anchor);
+      cssObj.position.set(0, poleH + 1.0, 0);
+      grp.add(cssObj);
+      scene.add(grp);
+
+      lampObjects[c.id] = { grp, bulbMat, glowPoolMat, pin, popup };
+    });
+
+    // Click ra khoảng trống canvas để đóng popup
+    renderer.domElement.addEventListener('pointerdown', () => { if (state.openPopupId) closeAllPopups(); });
+
+    // =========================================================
+    // 14. LỊCH RTC & ĐỒNG BỘ MÔI TRƯỜNG 24H
+    // =========================================================
+    function formatHHMM(mins) {
+      const m = ((mins % 1440) + 1440) % 1440;
+      return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    }
+    function evalRtcWindow(nowMin, onMin, offMin) {
+      if (onMin === offMin) return false;
+      if (onMin < offMin) return nowMin >= onMin && nowMin < offMin;
+      return nowMin >= onMin || nowMin < offMin;
+    }
+
+    function setLampState(ids, on, brightness, sendWs = true) {
+      ids.forEach((id) => {
+        const l = state.lamps[id];
+        if (!l) return;
+        l.tripped = false; l.on = !!on;
+        l.brightness = l.on ? Math.max(10, Math.min(100, brightness || 100)) : 0;
+        l.manualOverride = true;
+        l.amp = l.on ? +(l.baseAmp * (l.brightness / 100)).toFixed(2) : 0;
+        l.watt = l.on ? +(l.volt * l.amp).toFixed(1) : 0;
+      });
+      refreshAllUI();
+      if (sendWs) sendWsCommand({ cmd: 'set_lamp', ids, on: !!on, brightness: on ? (brightness || 100) : 0 });
+    }
+
+    const cDayTop = new THREE.Color(0x1d4ed8), cDayHor = new THREE.Color(0x93c5fd);
+    const cDuskTop = new THREE.Color(0x1e2952), cDuskHor = new THREE.Color(0xf4845f);
+    const cNightTop = new THREE.Color(0x050914), cNightHor = new THREE.Color(0x13203d);
+
+    function applyTimeEnvironment(mins) {
+      const hh = mins / 60;
+      let dayF = 0, duskF = 0;
+      if (hh >= 6.8 && hh <= 16.8) { dayF = 1; duskF = 0; }
+      else if (hh > 5.0 && hh < 6.8) { dayF = (hh - 5.0) / 1.8; duskF = Math.sin(dayF * Math.PI); }
+      else if (hh > 16.8 && hh < 19.2) { dayF = 1 - (hh - 16.8) / 2.4; duskF = Math.sin((1 - dayF) * Math.PI); }
+
+      const topC = cNightTop.clone().lerp(cDayTop, dayF).lerp(cDuskTop, duskF * 0.65);
+      const horC = cNightHor.clone().lerp(cDayHor, dayF).lerp(cDuskHor, duskF * 0.85);
+      skyUniforms.topColor.value.copy(topC);
+      skyUniforms.horizonColor.value.copy(horC);
+      skyUniforms.bottomColor.value.copy(horC).multiplyScalar(0.35);
+      scene.fog.color.copy(horC).lerp(topC, 0.35);
+
+      cloudMat.color.copy(new THREE.Color(0xffffff).lerp(new THREE.Color(0xfdba74), duskF * 0.6).lerp(new THREE.Color(0x334155), (1 - dayF) * 0.65));
+      cloudMat.opacity = 0.25 + 0.55 * dayF + 0.2 * duskF;
+
+      hemiLight.intensity = 0.30 + 0.72 * dayF;
+      sunLight.intensity = 0.16 + 1.48 * dayF;
+      sunLight.color.setHex(duskF > 0.3 ? 0xffb878 : 0xfff5e4);
+      const sunAngle = ((hh - 6) / 12) * Math.PI;
+      sunLight.position.set(Math.cos(sunAngle) * 165, Math.max(22, Math.sin(sunAngle) * 155), 85);
+
+      const nightF = 1 - dayF;
+      starMat.opacity = Math.max(0, nightF - 0.18);
+      moonMat.opacity = Math.max(0, nightF - 0.12);
+      glowingEmissives.forEach((g) => { g.mat.emissiveIntensity = g.day + (g.night - g.day) * nightF; });
+
+      Object.values(state.lamps).forEach((l) => {
+        if (!l.manualOverride && !l.tripped && !l.hwOnline) {
+          const onM = (l.schedOnMin !== undefined) ? l.schedOnMin : l.onMin;
+          const offM = (l.schedOffMin !== undefined) ? l.schedOffMin : l.offMin;
+          const shouldOn = evalRtcWindow(mins, onM, offM);
+          l.on = shouldOn; l.brightness = shouldOn ? 100 : 0;
+          l.amp = shouldOn ? l.baseAmp : 0;
+          l.watt = shouldOn ? +(l.volt * l.amp).toFixed(1) : 0;
+        }
+      });
+    }
+
+    function refreshAllUI() {
+      const hhmm = formatHHMM(state.minutes);
+      document.getElementById('time-readout').textContent = hhmm;
+      document.getElementById('time-slider').value = state.minutes;
+
+      let onCount = 0, totalWatt = 0, fullNightWatt = 0;
+      const nightGlowScale = (state.minutes / 60 >= 17 || state.minutes / 60 <= 6.5) ? 0.65 : 0.22;
+
+      Object.values(state.lamps).forEach((l) => {
+        fullNightWatt += l.volt * l.baseAmp;
+        if (l.on && !l.tripped) { onCount++; totalWatt += l.watt; }
+        const obj = lampObjects[l.id];
+        const ratio = (l.on && !l.tripped) ? (l.brightness / 100) : 0;
+
+        obj.bulbMat.color.setHex(l.tripped ? 0xef4444 : (l.on ? 0xfff3c4 : 0x94a3b8));
+        obj.bulbMat.emissive.setHex(l.tripped ? 0xef4444 : 0xffaa33);
+        obj.bulbMat.emissiveIntensity = l.tripped ? 2.6 : ratio * 2.8;
+        obj.glowPoolMat.opacity = l.tripped ? 0.0 : ratio * nightGlowScale;
+
+        obj.pin.classList.toggle('is-on', l.on && !l.tripped);
+        obj.pin.classList.toggle('is-tripped', l.tripped);
+        obj.pin.classList.toggle('is-selected', state.selectedIds.has(l.id));
+        obj.pin.classList.toggle('hidden-lbl', state.hidePins && !l.tripped && !state.selectedIds.has(l.id));
+
+        obj.popup.classList.toggle('tripped', l.tripped);
+        obj.popup.querySelector('[data-status-txt]').textContent = l.tripped ? 'NGẮT QUÁ TẢI!' : (l.on ? 'Đang bật' : 'Tắt');
+        obj.popup.querySelector('[data-sim-time]').textContent = l.hwOnline ? 'LIVE STM32' : `RTC ${hhmm}`;
+        const brEl = obj.popup.querySelector('[data-bright-txt]');
+        brEl.textContent = l.tripped ? 'TRIP PB12' : (l.on ? `${l.brightness}% · ${Math.round(l.watt)}W` : 'Tắt');
+        brEl.className = 'lp-val' + (l.tripped ? ' trip' : (l.on ? ' on' : ''));
+
+        const tgBtn = obj.popup.querySelector('[data-toggle]');
+        tgBtn.textContent = l.tripped ? 'Mở khóa Relay' : (l.on ? 'Tắt đèn' : 'Bật đèn');
+        tgBtn.className = `lp-toggle ${l.tripped ? 'trip' : (l.on ? 'on' : 'off')}`;
+      });
+
+      document.getElementById('hud-lamps').textContent = `${onCount}/36`;
+      document.getElementById('hud-watt').textContent = `${Math.round(totalWatt)} W`;
+      const hh = state.minutes / 60;
+      const isNight = (hh >= 18 || hh < 5.5);
+      const savePct = isNight ? Math.max(0, Math.round((1 - totalWatt / fullNightWatt) * 100)) : 100;
+      document.getElementById('hud-save').textContent = `${savePct}%`;
+
+      const phaseEl = document.getElementById('hud-phase');
+      if (!isNight) { phaseEl.textContent = '☀ Ban ngày · 36 trụ nghỉ (RTC)'; phaseEl.className = 'hud-phase'; }
+      else if (hh >= 18 && hh < 23) { phaseEl.textContent = '🎡 Cao điểm 18–23h · Sáng toàn khu'; phaseEl.className = 'hud-phase peak'; }
+      else { phaseEl.textContent = '🌿 Sau 23h · Cắt Khu Nước/Chơi (-55%)'; phaseEl.className = 'hud-phase eco'; }
+
+      document.getElementById('batch-bar').classList.toggle('show', state.multiSelect);
+      document.getElementById('batch-count').textContent = `Đã chọn: ${state.selectedIds.size} cột`;
+      if (state.activeModalId) refreshDetailModal(state.activeModalId);
+    }
+
+    function openDetailModal(id) {
+      state.activeModalId = id; refreshDetailModal(id);
+      document.getElementById('detail-modal').classList.add('open');
+    }
+    function refreshDetailModal(id) {
+      const l = state.lamps[id]; if (!l) return;
+      const schedTxt = `${formatHHMM(l.schedOnMin ?? l.onMin)} → ${formatHHMM(l.schedOffMin ?? l.offMin)}`;
+      document.getElementById('md-title').textContent = l.realNode ? `${l.id} · LoRa Node 0${l.realNode} (MẠCH THẬT)` : `${l.id} · Node Mở Rộng`;
+      document.getElementById('md-sub').textContent = `${l.zone} · Lịch RTC ${schedTxt}`;
+      document.getElementById('md-volt').textContent = `${l.volt.toFixed(1)} V`;
+      document.getElementById('md-amp').textContent = `${l.amp.toFixed(2)} A`;
+      document.getElementById('md-watt').textContent = `${l.watt.toFixed(1)} W`;
+      document.getElementById('md-env').textContent = `${l.temp.toFixed(1)}°C · ${l.hum}%`;
+      document.getElementById('md-bright-lbl').textContent = l.tripped ? 'ĐÃ NGẮT QUÁ TẢI' : (l.on ? `${l.brightness}%` : 'Tắt');
+      document.getElementById('md-bright-slider').value = l.on ? l.brightness : 0;
+    }
+
+    // =========================================================
+    // 15. WEBSOCKET NODE-RED (/ws/lights) — No1..No4 THẬT | No5..No36 VIRTUAL
+    // =========================================================
+    let ws = null;
+    function connectNodeRedWS() {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = (!location.host || location.port === '8090')
+        ? 'ws://localhost:1880/ws/lights'
+        : `${proto}://${location.host}/ws/lights`;
+      try {
+        ws = new WebSocket(url);
+        ws.onopen = () => {
+          state.wsConnected = true;
+          document.getElementById('ws-dot').classList.add('ok');
+          document.getElementById('ws-text').textContent = 'Node-RED Live';
+          sendWsCommand({ cmd: 'sync' });
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            const items = Array.isArray(msg) ? msg : (Array.isArray(msg.lamps) ? msg.lamps : [msg]);
+            let realOnline = 0;
+            items.forEach((it) => {
+              if (it.id && state.lamps[it.id]) {
+                const l = state.lamps[it.id];
+                const isOnline = !!it.online;
+                if (l.realNode) { l.hwOnline = isOnline; if (isOnline) realOnline++; }
+                if (it.sched_on_min !== undefined) l.schedOnMin = Number(it.sched_on_min);
+                if (it.sched_off_min !== undefined) l.schedOffMin = Number(it.sched_off_min);
+                if (it.relay_mode !== undefined) l.relayMode = Number(it.relay_mode);
+                const manualMode = (it.relay_mode === 0 || it.relay_mode === 1);
+                if (isOnline || it.from_cmd || manualMode) {
+                  if (it.on !== undefined) l.on = !!it.on;
+                  else if (manualMode) l.on = (it.relay_mode === 1);
+                  if (it.tripped !== undefined) l.tripped = !!it.tripped;
+                  if (it.brightness !== undefined) l.brightness = Number(it.brightness);
+                  else l.brightness = l.on ? 100 : 0;
+                  if (it.volt !== undefined && it.volt !== null) l.volt = Number(it.volt);
+                  if (it.amp !== undefined && it.amp !== null) l.amp = Number(it.amp);
+                  else l.amp = l.on ? +(l.baseAmp * (l.brightness / 100)).toFixed(2) : 0;
+                  if (it.watt !== undefined && it.watt !== null) l.watt = Number(it.watt);
+                  else l.watt = l.on ? +(l.volt * l.amp).toFixed(1) : 0;
+                  if (it.temp !== undefined && it.temp !== null) l.temp = Number(it.temp);
+                  if (it.hum !== undefined && it.hum !== null) l.hum = Number(it.hum);
+                  if (it.from_cmd || manualMode) l.manualOverride = true;
+                } else if (it.relay_mode === 2 && !isOnline) {
+                  l.manualOverride = false;
+                }
+              }
+            });
+            if (state.wsConnected) {
+              document.getElementById('ws-text').textContent = realOnline > 0 ? `Live · ${realOnline}/4 thật` : 'Node-RED Live';
+            }
+            applyTimeEnvironment(state.minutes);
+            refreshAllUI();
+          } catch (_) {}
+        };
+        ws.onclose = () => {
+          state.wsConnected = false;
+          document.getElementById('ws-dot').classList.remove('ok');
+          document.getElementById('ws-text').textContent = 'Mô phỏng';
+          setTimeout(connectNodeRedWS, 5000);
+        };
+      } catch (_) {}
+    }
+    function sendWsCommand(payload) { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload)); }
+
+    // =========================================================
+    // 16. SMOOTH CAMERA FLY-TO & UI EVENTS
+    // =========================================================
+    const CAM_VIEWS = {
+      all:   { pos: [18, 112, 194],  tgt: [0, 4, 4] },
+      real:  { pos: [0, 38, 132],    tgt: [0, 4, 72] },
+      water:   { pos: [148, 42, 68],   tgt: [82, 5, 20] },
+      rides:   { pos: [-160, 52, 52],  tgt: [-88, 14, 4] },
+      coaster: { pos: [-138, 22, 46],  tgt: [-101, 10, 14] },
+      play:    { pos: [-32, 38, -134], tgt: [-32, 3, -76] },
+      palace:  { pos: [66, 42, -24],   tgt: [38, 6, -73] },
+      lake:  { pos: [44, 34, 48],    tgt: [0, 8, -5] }
+    };
+    document.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = CAM_VIEWS[btn.getAttribute('data-cam')];
+        if (v) camFly = { pos: new THREE.Vector3(...v.pos), tgt: new THREE.Vector3(...v.tgt) };
+      });
+    });
+
+    document.getElementById('btn-orbit').addEventListener('click', (e) => {
+      state.autoRotate = !state.autoRotate; controls.autoRotate = state.autoRotate;
+      e.currentTarget.classList.toggle('active', state.autoRotate);
+    });
+    document.getElementById('btn-toggle-pins').addEventListener('click', (e) => {
+      state.hidePins = !state.hidePins;
+      if (state.hidePins) closeAllPopups();
+      e.currentTarget.classList.toggle('active', state.hidePins);
+      e.currentTarget.textContent = state.hidePins ? '🏷 Hiện nhãn' : '🏷 Ẩn nhãn';
+      refreshAllUI();
+    });
+    document.getElementById('btn-multi').addEventListener('click', (e) => {
+      state.multiSelect = !state.multiSelect;
+      e.currentTarget.classList.toggle('active', state.multiSelect);
+      if (!state.multiSelect) state.selectedIds.clear();
+      refreshAllUI();
+    });
+    document.getElementById('btn-auto-rtc').addEventListener('click', () => {
+      Object.values(state.lamps).forEach((l) => { l.manualOverride = false; l.tripped = false; });
+      sendWsCommand({ cmd: 'set_auto' });
+      applyTimeEnvironment(state.minutes); refreshAllUI();
+    });
+    document.getElementById('btn-sim-trip').addEventListener('click', () => {
+      const l = state.lamps['No2'];
+      l.tripped = !l.tripped;
+      if (l.tripped) {
+        l.on = false; l.brightness = 0; l.amp = 0; l.watt = 0;
+        closeAllPopups(); state.openPopupId = 'No2'; lampObjects['No2'].popup.classList.add('open');
+      } else { l.manualOverride = false; applyTimeEnvironment(state.minutes); }
+      refreshAllUI();
+    });
+    document.querySelectorAll('[data-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        Object.values(state.lamps).forEach((l) => { l.manualOverride = false; });
+        state.minutes = Number(btn.getAttribute('data-jump'));
+        applyTimeEnvironment(state.minutes); refreshAllUI();
+      });
+    });
+    document.getElementById('batch-on').addEventListener('click', () => { if (state.selectedIds.size) setLampState([...state.selectedIds], true, 100); });
+    document.getElementById('batch-off').addEventListener('click', () => { if (state.selectedIds.size) setLampState([...state.selectedIds], false, 0); });
+    document.getElementById('batch-50').addEventListener('click', () => { if (state.selectedIds.size) setLampState([...state.selectedIds], true, 50); });
+    document.getElementById('batch-clear').addEventListener('click', () => { state.selectedIds.clear(); refreshAllUI(); });
+
+    document.getElementById('time-slider').addEventListener('input', (e) => {
+      state.minutes = Number(e.target.value); applyTimeEnvironment(state.minutes); refreshAllUI();
+    });
+    document.getElementById('btn-play').addEventListener('click', (e) => {
+      state.playing = !state.playing; e.currentTarget.textContent = state.playing ? '❚❚' : '▶';
+    });
+    document.getElementById('md-close').addEventListener('click', () => { state.activeModalId = null; document.getElementById('detail-modal').classList.remove('open'); });
+    document.getElementById('md-btn-on').addEventListener('click', () => { if (state.activeModalId) setLampState([state.activeModalId], true, 100); });
+    document.getElementById('md-btn-off').addEventListener('click', () => { if (state.activeModalId) setLampState([state.activeModalId], false, 0); });
+    document.getElementById('md-bright-slider').addEventListener('change', (e) => {
+      if (state.activeModalId) { const v = Number(e.target.value); setLampState([state.activeModalId], v > 0, v); }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      labelRenderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    applyTimeEnvironment(state.minutes);
+    refreshAllUI();
+    connectNodeRedWS();
+
+    let lastTime = performance.now(), lastSimTick = lastTime, coasterT = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const sec = now * 0.001;
+
+      if (camFly) {
+        camera.position.lerp(camFly.pos, 0.07);
+        controls.target.lerp(camFly.tgt, 0.07);
+        if (camera.position.distanceTo(camFly.pos) < 0.6) camFly = null;
+      }
+
+      if (state.playing && now - lastSimTick > 90) {
+        lastSimTick = now;
+        state.minutes = (state.minutes + 5) % 1440;
+        applyTimeEnvironment(state.minutes); refreshAllUI();
+      }
+
+      // Mây trôi + Khinh khí cầu + Đèn chớp cao ốc
+      clouds.forEach((c) => {
+        c.grp.position.x += c.spd * dt;
+        if (c.grp.position.x > 310) c.grp.position.x = -310;
+      });
+      redBeaconMat.color.setHex(Math.sin(sec * 3.5) > 0 ? 0xff2222 : 0x450a0a);
+      balloons.forEach((b) => {
+        b.grp.position.y = b.baseY + Math.sin(sec * 0.65 + b.phase) * 3.5;
+        b.grp.position.x = b.baseX + Math.cos(sec * 0.25 + b.phase) * 5.0;
+        b.grp.rotation.y = sec * 0.14 + b.phase;
+      });
+
+      // Vòng quay + Đu quay + Con lắc + Tháp rơi + Tàu lượn
+      wheelHub.rotation.z += 0.22 * dt;
+      wheelCabins.forEach((c) => { c.rotation.z = -wheelHub.rotation.z; });
+      carouselSpin.rotation.y += 0.9 * dt;
+      swingArm.rotation.z = Math.sin(sec * 1.45) * 0.85;
+
+      const dcPhase = (sec * 0.14) % 1;
+      let dcY = 4;
+      if (dcPhase < 0.62) dcY = 4 + (dcPhase / 0.62) * 29;
+      else if (dcPhase < 0.78) dcY = 33;
+      else if (dcPhase < 0.86) dcY = 33 - Math.pow((dcPhase - 0.78) / 0.08, 2) * 29;
+      dropCar.position.y = dcY;
+
+      // Tàu lượn 5 toa bám ray đôi & lộn ngược 360° đúng vận tốc trọng lực (leo chậm -> lao dốc cực nhanh!)
+      const headIdx = Math.floor(((coasterT % 1) + 1) % 1 * TN);
+      const headY = coasterFrames[headIdx].p.y;
+      const physSpeed = 0.055 + 0.145 * Math.sqrt(Math.max(0.06, (20.5 - headY) / 18.0));
+      coasterT = (coasterT + physSpeed * dt) % 1;
+
+      const carRotMat = new THREE.Matrix4();
+      const carPos = new THREE.Vector3();
+      const carRight = new THREE.Vector3(), carUp = new THREE.Vector3(), carFwd = new THREE.Vector3();
+      coasterCars.forEach((cObj, idx) => {
+        const u = ((coasterT - idx * 0.0155) % 1 + 1) % 1;
+        const fFloat = u * TN;
+        const i0 = Math.floor(fFloat) % TN;
+        const i1 = (i0 + 1) % TN;
+        const frac = fFloat - Math.floor(fFloat);
+        const f0 = coasterFrames[i0], f1 = coasterFrames[i1];
+        carPos.lerpVectors(f0.p, f1.p, frac);
+        carRight.lerpVectors(f0.right, f1.right, frac).normalize();
+        carUp.lerpVectors(f0.up, f1.up, frac).normalize();
+        carFwd.lerpVectors(f0.fwd, f1.fwd, frac).normalize();
+        // Bám bánh lên đúng mặt trên 2 thanh ray (nâng theo vector Up!)
+        cObj.grp.position.copy(carPos).addScaledVector(carUp, 0.08);
+        carRotMat.makeBasis(carRight, carUp, carFwd);
+        cObj.grp.quaternion.setFromRotationMatrix(carRotMat);
+        // Hành khách vẫy tay hào hứng khi lao dốc & xoay vòng!
+        const wave = Math.sin(sec * 11 + idx * 1.4) * 0.16;
+        cObj.arms.forEach((arm, ai) => { arm.rotation.z = (ai % 2 ? -0.32 : 0.32) + wave; });
+      });
+
+      // Công viên nước: Sóng bể bơi + Xô đổ nước khổng lồ + Phễu xoay + Sông lười + Thác nước!
+      poolTex.offset.y = (sec * 0.08) % 1;
+      waveCrests.forEach((wc) => {
+        const p = (sec * 0.28 + wc.phase) % 1;
+        wc.mesh.position.set(76, 0.72, 34 + p * 22);
+        wc.mesh.scale.x = 0.75 + Math.sin(p * Math.PI) * 0.45;
+      });
+      poolSwimmers.forEach((sw) => {
+        sw.grp.position.y = 0.68 + Math.sin(sec * 2.6 + sw.phase) * 0.14;
+        sw.grp.position.x = sw.bx + Math.sin(sec * 0.5 + sw.phase) * 1.1;
+      });
+
+      // Xô nước khổng lồ: nghiêng dần rồi LẬT ÚP ĐỔ ÀO BỌT NƯỚC mỗi ~5 giây!
+      const bCycle = (sec * 0.2) % 1;
+      let bTilt = 0, splashing = false;
+      if (bCycle > 0.65 && bCycle < 0.84) {
+        const f = (bCycle - 0.65) / 0.19;
+        bTilt = Math.sin(f * Math.PI) * 2.05;
+        splashing = f > 0.25 && f < 0.88;
+      }
+      bucketPivot.rotation.x = bTilt;
+      bucketDrops.forEach((bd) => {
+        bd.mesh.visible = splashing;
+        if (splashing) {
+          const p = (sec * 2.2 + bd.t) % 1;
+          bd.mesh.position.set(60 + bd.vx * p, 11.0 - p * p * 10.2, 18.6 + bd.vz * p);
+        }
+      });
+
+      // Phao người xoay xoáy trong lòng Phễu Trượt Nước Khổng Lồ!
+      const brT = (sec * 0.28) % 1;
+      const brRad = 5.6 * (1 - brT * 0.78);
+      const brAng = brT * Math.PI * 6;
+      bowlRider.position.set(Math.cos(brAng) * brRad, 5.8 - brT * 4.5, 2.0 + Math.sin(brAng) * brRad);
+
+      swimRings.forEach((sr) => {
+        sr.ang += sr.spd * dt;
+        sr.mesh.position.set(82 + Math.cos(sr.ang) * 15.8, 0.74, -10 + Math.sin(sr.ang) * 14.8);
+      });
+      waterfallDrops.forEach((w) => {
+        const p = (sec * 0.95 + w.phase) % 1;
+        w.mesh.position.set(84 + w.xOff, 20.0 - p * 19.2, -33.0 + p * 7.0);
+      });
+      fDropMat.color.setHSL((sec * 0.12) % 1, 0.85, 0.72);
+      fountainDrops.forEach((d) => {
+        const p = (sec * 1.15 + d.phase) % 1;
+        d.mesh.position.set(Math.cos(d.ang) * d.rad * p, 0.65 + Math.sin(p * Math.PI) * 5.2, 22 + Math.sin(d.ang) * d.rad * p);
+      });
+      // Xoay nhẹ chóp pha lê đỉnh Tổ Hợp Đảo Hồ & chạy nhẹ bảng LED
+      spireGem.rotation.y = sec * 1.2;
+      signTex.offset.x = (sec * 0.04) % 1;
+      swanBoats.forEach((s) => {
+        s.ang += s.spd * dt;
+        s.mesh.position.set(Math.cos(s.ang) * s.rad, 0.28, -5 + Math.sin(s.ang) * (s.rad * 0.85));
+        s.mesh.rotation.y = -s.ang + (s.spd > 0 ? 0 : Math.PI);
+      });
+      streetCars.forEach((c) => {
+        c.t = (c.t + c.spd * dt) % 1;
+        const p = sampleOuterRoad(c.t);
+        c.mesh.position.set(p.x, 0.04, p.z); c.mesh.rotation.y = p.yaw;
+      });
+      const hh = state.minutes / 60, busy = (hh >= 5.2 && hh <= 22.8);
+      joggers.forEach((j, idx) => {
+        j.mesh.visible = busy || idx < 3;
+        j.ang += j.dir * j.spd * dt;
+        j.mesh.position.set(Math.cos(j.ang) * 51, 0.45 + Math.abs(Math.sin(sec * 8 + idx)) * 0.14, -5 + Math.sin(j.ang) * 44);
+      });
+
+      controls.update();
+      renderer.render(scene, camera);
+      labelRenderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>

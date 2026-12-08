@@ -33,6 +33,7 @@ static hmi_energy_day_t s_energy_days[HMI_ENERGY_DAYS];
 static uint32_t s_energy_last_wh[HMI_NODE_COUNT];
 static bool s_energy_has_last[HMI_NODE_COUNT];
 static uint32_t s_energy_unsaved_wh = 0U;
+static bool s_energy_from_gw = false;
 
 static void alarm_log_push_locked(uint8_t severity, uint8_t source_id, const char *text)
 {
@@ -612,7 +613,7 @@ void hmi_model_apply_tlm(uint8_t node_id, uint16_t seq, uint16_t voltage_x10,
     n->energy_wh = energy_wh;
     bool need_nvs_save = false;
     hmi_energy_day_t nvs_snap[HMI_ENERGY_DAYS];
-    {
+    if (!s_energy_from_gw) {
         const uint8_t idx = (uint8_t)(node_id - 1U);
         const uint32_t today_ymd = current_ymd_or_zero();
         if (energy_sync_today_locked(today_ymd)) {
@@ -1314,6 +1315,32 @@ void hmi_model_get_energy_7d(hmi_energy_7d_t *out)
         memcpy(out->days, s_energy_days, sizeof(out->days));
     }
     unlock_model();
+}
+
+void hmi_model_apply_kwh(uint8_t idx, uint32_t ymd, const uint32_t wh[HMI_NODE_COUNT], uint32_t now_ms)
+{
+    if (idx >= HMI_ENERGY_DAYS || wh == NULL) return;
+    hmi_energy_day_t nvs_snap[HMI_ENERGY_DAYS];
+    bool need_nvs = false;
+    lock_model();
+    s_energy_from_gw = true;
+    const bool changed = (s_energy_days[idx].yyyymmdd != ymd) ||
+                         (memcmp(s_energy_days[idx].wh, wh, sizeof(s_energy_days[idx].wh)) != 0);
+    s_energy_days[idx].yyyymmdd = ymd;
+    memcpy(s_energy_days[idx].wh, wh, sizeof(s_energy_days[idx].wh));
+    s_model.net.gw_seen = true;
+    s_model.net.last_gw_rx_ms = now_ms;
+    if (changed) {
+        s_model.revision++;
+        if (idx == HMI_ENERGY_DAYS - 1U) {
+            memcpy(nvs_snap, s_energy_days, sizeof(nvs_snap));
+            need_nvs = true;
+        }
+    }
+    unlock_model();
+    if (need_nvs) {
+        energy_save_nvs(nvs_snap);
+    }
 }
 
 bool hmi_model_tick(uint32_t now_ms)

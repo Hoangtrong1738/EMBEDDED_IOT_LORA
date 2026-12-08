@@ -25,6 +25,7 @@
 #include "gw_net_mqtt.h"
 #include "gw_nvs.h"
 #include "lora.h"
+#include "nvs.h"
 
 #define ACK_PACKET_SIZE            4U
 #define APP_QUEUE_LENGTH           24U
@@ -677,6 +678,159 @@ static void push_time_to_hmi(uint32_t now, uint32_t *last_time_tx_ms)
     }
 }
 
+/* =========================================================================
+ * So cai goc san luong dien nang 30 ngay (luu NVS, dong bo HMI + MQTT)
+ * ========================================================================= */
+#define GW_KWH_DAYS          30U
+#define GW_KWH_HMI_DAYS      7U
+#define GW_KWH_MQTT_MAX_DAYS 14U
+#define GW_KWH_NVS_NS        "gw_kwh"
+#define GW_KWH_NVS_KEY       "ledger_v1"
+
+typedef struct {
+    uint32_t ymd;
+    uint32_t wh[GW_NODE_COUNT];
+} gw_kwh_day_t;
+
+typedef struct {
+    gw_kwh_day_t days[GW_KWH_DAYS];
+    uint32_t     last_wh[GW_NODE_COUNT];
+    uint8_t      has_last[GW_NODE_COUNT];
+} gw_kwh_ledger_t;
+
+static gw_kwh_ledger_t s_kwh = {0};
+static uint32_t s_kwh_unsaved_wh = 0U;
+static uint32_t s_kwh_last_mqtt_ms = 0U;
+
+static void gw_kwh_load_nvs(void)
+{
+    memset(&s_kwh, 0, sizeof(s_kwh));
+    nvs_handle_t h;
+    if (nvs_open(GW_KWH_NVS_NS, NVS_READONLY, &h) != ESP_OK) return;
+    size_t len = sizeof(s_kwh);
+    if (nvs_get_blob(h, GW_KWH_NVS_KEY, &s_kwh, &len) != ESP_OK || len != sizeof(s_kwh)) {
+        memset(&s_kwh, 0, sizeof(s_kwh));
+    }
+    nvs_close(h);
+}
+
+static void gw_kwh_save_nvs(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(GW_KWH_NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    if (nvs_set_blob(h, GW_KWH_NVS_KEY, &s_kwh, sizeof(s_kwh)) == ESP_OK) {
+        (void)nvs_commit(h);
+    }
+    nvs_close(h);
+}
+
+static uint32_t gw_kwh_today_ymd(void)
+{
+    int64_t epoch = 0;
+    if (!gw_net_get_unix_time(&epoch)) return 0U;
+    time_t t = (time_t)epoch;
+    struct tm ti = {0};
+    localtime_r(&t, &ti);
+    return (uint32_t)(ti.tm_year + 1900) * 10000U +
+           (uint32_t)(ti.tm_mon + 1) * 100U +
+           (uint32_t)ti.tm_mday;
+}
+
+static bool gw_kwh_ensure_today(uint32_t today_ymd)
+{
+    if (today_ymd == 0U) return false;
+    gw_kwh_day_t *cur = &s_kwh.days[GW_KWH_DAYS - 1U];
+    if (cur->ymd == today_ymd) return false;
+    if (cur->ymd == 0U) {
+        cur->ymd = today_ymd;
+        return true;
+    }
+    if (today_ymd > cur->ymd) {
+        memmove(&s_kwh.days[0], &s_kwh.days[1], sizeof(gw_kwh_day_t) * (GW_KWH_DAYS - 1U));
+        memset(cur, 0, sizeof(*cur));
+        cur->ymd = today_ymd;
+        return true;
+    }
+    return false;
+}
+
+static void gw_kwh_push_hmi_all(void)
+{
+    const uint32_t today = gw_kwh_today_ymd();
+    if (today != 0U && gw_kwh_ensure_today(today)) {
+        gw_kwh_save_nvs();
+    }
+    for (uint8_t i = 0U; i < GW_KWH_HMI_DAYS; ++i) {
+        const gw_kwh_day_t *d = &s_kwh.days[GW_KWH_DAYS - GW_KWH_HMI_DAYS + i];
+        (void)gw_hmi_send_kwh(i, d->ymd, d->wh);
+    }
+}
+
+static void gw_kwh_publish_mqtt(uint32_t now)
+{
+    char json[436];
+    size_t pos = (size_t)snprintf(json, sizeof(json), "{\"d\":[");
+    bool first = true;
+    const uint8_t start = (uint8_t)(GW_KWH_DAYS - GW_KWH_MQTT_MAX_DAYS);
+    for (uint8_t i = start; i < GW_KWH_DAYS; ++i) {
+        const gw_kwh_day_t *d = &s_kwh.days[i];
+        if (d->ymd < 20000101U) continue;
+        char item[64];
+        const int n = snprintf(item, sizeof(item), "%s[%lu,%lu,%lu,%lu,%lu]",
+                               first ? "" : ",",
+                               (unsigned long)d->ymd,
+                               (unsigned long)d->wh[0], (unsigned long)d->wh[1],
+                               (unsigned long)d->wh[2], (unsigned long)d->wh[3]);
+        if (n <= 0 || pos + (size_t)n + 4U >= sizeof(json)) break;
+        memcpy(&json[pos], item, (size_t)n);
+        pos += (size_t)n;
+        first = false;
+    }
+    json[pos++] = ']';
+    json[pos++] = '}';
+    json[pos] = '\0';
+    gw_net_publish_gw_energy(json);
+    s_kwh_last_mqtt_ms = now;
+}
+
+static void gw_kwh_on_telemetry(uint8_t idx, uint32_t energy_wh, uint32_t now)
+{
+    if (idx >= GW_NODE_COUNT) return;
+    const uint32_t today = gw_kwh_today_ymd();
+    bool need_save = (today != 0U) && gw_kwh_ensure_today(today);
+    bool updated = need_save;
+
+    if (s_kwh.has_last[idx]) {
+        if (energy_wh > s_kwh.last_wh[idx]) {
+            const uint32_t delta = energy_wh - s_kwh.last_wh[idx];
+            if (delta < 50000U) {
+                s_kwh.days[GW_KWH_DAYS - 1U].wh[idx] += delta;
+                s_kwh_unsaved_wh += delta;
+                updated = true;
+                if (s_kwh_unsaved_wh >= 10U) {
+                    s_kwh_unsaved_wh = 0U;
+                    need_save = true;
+                }
+            }
+        }
+    } else {
+        need_save = true;
+    }
+    s_kwh.last_wh[idx] = energy_wh;
+    s_kwh.has_last[idx] = 1U;
+
+    if (need_save) {
+        gw_kwh_save_nvs();
+    }
+    if (updated) {
+        const gw_kwh_day_t *cur = &s_kwh.days[GW_KWH_DAYS - 1U];
+        (void)gw_hmi_send_kwh((uint8_t)(GW_KWH_HMI_DAYS - 1U), cur->ymd, cur->wh);
+        if (s_kwh_last_mqtt_ms == 0U || (uint32_t)(now - s_kwh_last_mqtt_ms) >= 15000U) {
+            gw_kwh_publish_mqtt(now);
+        }
+    }
+}
+
 static void gateway_process_task(void *argument)
 {
     gw_nvs_config_t cfg = *(const gw_nvs_config_t *)argument;
@@ -698,6 +852,7 @@ static void gateway_process_task(void *argument)
     uint8_t gw_dht_fails = 0U;
 
     const uint32_t boot_ms = now_ms();
+    gw_kwh_load_nvs();
     for (uint8_t i = 0; i < GW_NODE_COUNT; ++i) {
         /* Node 01 mac dinh co phan cung thuc; Node 02..04 tu kich hoat khi co goi LoRa */
         gateway_state_init(&nodes[i], (i == 0U), boot_ms);
@@ -749,6 +904,9 @@ static void gateway_process_task(void *argument)
                     }
 
                     (void)gw_hmi_send_tlm(&ev.telemetry, ev.rssi, ev.snr);
+                    if ((ev.telemetry.status & GW_STM_ST_PZEM_FAIL) == 0U) {
+                        gw_kwh_on_telemetry(idx, ev.telemetry.energy_wh, now);
+                    }
                     {
                         static uint8_t s_prev_raw_st[GW_NODE_COUNT] = { 0xFFU, 0xFFU, 0xFFU, 0xFFU };
                         if (ev.telemetry.status != s_prev_raw_st[idx]) {
@@ -844,6 +1002,7 @@ static void gateway_process_task(void *argument)
                     (void)gw_hmi_send_gw_env(gw_dht_temp_x10, gw_dht_hum_pct,
                                              gw_dht_ok ? 0U : GW_HMI_ST_DHT_ERR);
                 }
+                gw_kwh_push_hmi_all();
                 (void)gw_hmi_send_ack("SYNC", 0U, 0U);
                 break;
             }
@@ -1103,6 +1262,7 @@ static void gateway_process_task(void *argument)
                     }
                     gw_net_publish_gw_state("gw");
                     gw_net_publish_gw_env_config(&cfg.gw_env_lim, "gw");
+                    gw_kwh_publish_mqtt(now);
                 } else if (ns.mqtt_ok) {
                     gw_net_publish_gw_state("gw");
                 }

@@ -56,6 +56,7 @@ esp_err_t gw_hmi_send_gw_lim(const gw_env_limits_t *lim);
 esp_err_t gw_hmi_send_net(const gw_net_status_t *net);
 esp_err_t gw_hmi_send_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid);
 esp_err_t gw_hmi_send_time(int64_t epoch_sec);
+esp_err_t gw_hmi_send_kwh(uint8_t idx, uint32_t ymd, const uint32_t wh[GW_NODE_COUNT]);
 esp_err_t gw_hmi_send_off(uint8_t node_id);
 esp_err_t gw_hmi_send_alarm_clear(uint8_t src);
 esp_err_t gw_hmi_send_dbg(const char *msg);

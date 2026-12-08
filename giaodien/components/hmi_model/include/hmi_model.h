@@ -246,6 +246,7 @@ void hmi_model_apply_net(hmi_net_mode_t mode, hmi_net_active_t active,
 void hmi_model_apply_ack(const char *cmd, uint8_t id, uint8_t err, uint32_t now_ms);
 void hmi_model_apply_node_offline(uint8_t node_id, uint32_t now_ms);
 void hmi_model_apply_time(int64_t epoch_sec, uint32_t now_ms);
+void hmi_model_apply_kwh(uint8_t idx, uint32_t ymd, const uint32_t wh[HMI_NODE_COUNT], uint32_t now_ms);
 bool hmi_model_get_local_time(struct tm *out_tm);
 void hmi_model_begin_wifi_scan(bool demo_mode);
 void hmi_model_apply_ap(uint8_t idx, uint8_t total, int16_t rssi, const char *ssid, uint32_t now_ms);
