@@ -2,6 +2,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_system.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "driver/spi_master.h"
 #include "driver/gpio.h"
@@ -82,6 +83,9 @@ static int _send_packet_lost = 0;
 static int _cr = 0;
 static int _sbw = 0;
 static int _sf = 0;
+/* Static DMA-capable SPI buffers (max SX1278 FIFO = 256 bytes + 1 reg byte) */
+static DMA_ATTR uint8_t s_spi_tx_buf[257];
+static DMA_ATTR uint8_t s_spi_rx_buf[257];
 
 // use spi_device_transmit
 #define SPI_TRANSMIT 1
@@ -126,28 +130,23 @@ lora_write_reg(int reg, int val)
 void
 lora_write_reg_buffer(int reg, uint8_t *val, int len)
 {
-   uint8_t *out;
-   out = (uint8_t *)malloc(len+1);
-   out[0] = 0x80 | reg;
-   for (int i=0;i<len;i++) {
-      out[i+1] = val[i];
-   }
+   if (val == NULL || len <= 0) return;
+   if (len > 256) len = 256;
+   s_spi_tx_buf[0] = (uint8_t)(0x80 | reg);
+   memcpy(&s_spi_tx_buf[1], val, (size_t)len);
 
    spi_transaction_t t = {
       .flags = 0,
-      .length = 8 * (len+1),
-      .tx_buffer = out,
+      .length = 8 * (len + 1),
+      .tx_buffer = s_spi_tx_buf,
       .rx_buffer = NULL
    };
 
-   //gpio_set_level(CONFIG_CS_GPIO, 0);
 #if SPI_TRANSMIT
    spi_device_transmit(_spi, &t);
 #else
    spi_device_polling_transmit(_spi, &t);
 #endif
-   //gpio_set_level(CONFIG_CS_GPIO, 1);
-   free(out);
 }
 
 /**
@@ -187,34 +186,24 @@ lora_read_reg(int reg)
 void
 lora_read_reg_buffer(int reg, uint8_t *val, int len)
 {
-   uint8_t *out;
-   uint8_t *in;
-   out = (uint8_t *)malloc(len+1);
-   in = (uint8_t *)malloc(len+1);
-   out[0] = reg;
-   for (int i=0;i<len;i++) {
-      out[i+1] = 0xff;
-   }
+   if (val == NULL || len <= 0) return;
+   if (len > 256) len = 256;
+   s_spi_tx_buf[0] = (uint8_t)reg;
+   memset(&s_spi_tx_buf[1], 0xff, (size_t)len);
 
    spi_transaction_t t = {
       .flags = 0,
-      .length = 8 * (len+1),
-      .tx_buffer = out,
-      .rx_buffer = in
+      .length = 8 * (len + 1),
+      .tx_buffer = s_spi_tx_buf,
+      .rx_buffer = s_spi_rx_buf
    };
 
-   //gpio_set_level(CONFIG_CS_GPIO, 0);
 #if SPI_TRANSMIT
    spi_device_transmit(_spi, &t);
 #else
    spi_device_polling_transmit(_spi, &t);
 #endif
-   //gpio_set_level(CONFIG_CS_GPIO, 1);
-   for (int i=0;i<len;i++) {
-      val[i] = in[i+1];
-   }
-   free(out);
-   free(in);
+   memcpy(val, &s_spi_rx_buf[1], (size_t)len);
 }
 
 /**

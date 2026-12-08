@@ -5,8 +5,10 @@
 
 #include "gateway_protocol.h"
 
-#define GW_HEARTBEAT_PERIOD_MS  5000U
-#define GW_OFFLINE_MIN_MS       12000U
+#define GW_HEARTBEAT_PERIOD_MS          5000U
+#define GW_HEARTBEAT_ONLINE_MAX_MS      15000U
+#define GW_HEARTBEAT_OFFLINE_PERIOD_MS  15000U
+#define GW_OFFLINE_MIN_MS               12000U
 
 typedef struct {
     gw_rx_state_t rx;
@@ -37,7 +39,7 @@ gw_sequence_result_t gateway_state_on_telemetry(gateway_state_t *state,
                                                  uint32_t now_ms);
 bool gateway_state_online(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms);
 bool gateway_state_offline_due(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms);
-bool gateway_state_heartbeat_due(const gateway_state_t *state, uint32_t now_ms);
+bool gateway_state_heartbeat_due(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms);
 uint16_t gateway_state_begin_heartbeat(gateway_state_t *state, uint32_t now_ms);
 bool gateway_state_accept_heartbeat(gateway_state_t *state, uint16_t sequence,
                                     uint32_t now_ms);

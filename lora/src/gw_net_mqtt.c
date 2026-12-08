@@ -32,7 +32,7 @@
 
 static const char *TAG = "gw_net_mqtt";
 
-#define MQTT_PUB_QUEUE_LEN      16U
+#define MQTT_PUB_QUEUE_LEN      32U
 #define MQTT_RX_BUF_SIZE        1024U
 #define MQTT_PING_INTERVAL_MS   25000U
 #define MQTT_PING_TIMEOUT_MS    15000U

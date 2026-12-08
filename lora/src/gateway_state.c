@@ -25,6 +25,8 @@ gw_sequence_result_t gateway_state_on_telemetry(gateway_state_t *state,
     if (result == GW_SEQUENCE_STALE) return result;
     state->provisioned = true;
     state->last_seen_ms = now_ms;
+    state->last_heartbeat_ms = now_ms;
+    state->heartbeat_waiting = false;
     state->has_seen_node = true;
     return result;
 }
@@ -43,10 +45,21 @@ bool gateway_state_offline_due(const gateway_state_t *state, uint16_t period_s, 
     return (uint32_t)(now_ms - state->last_seen_ms) >= gateway_state_offline_timeout_ms(period_s);
 }
 
-bool gateway_state_heartbeat_due(const gateway_state_t *state, uint32_t now_ms)
+bool gateway_state_heartbeat_due(const gateway_state_t *state, uint16_t period_s, uint32_t now_ms)
 {
-    return state != NULL && state->provisioned &&
-           (uint32_t)(now_ms - state->last_heartbeat_ms) >= GW_HEARTBEAT_PERIOD_MS;
+    if (state == NULL || !state->provisioned) return false;
+    const bool online = gateway_state_online(state, period_s, now_ms);
+    if (online) {
+        /* Chi ping 0xC3 khi Node im lang vuot qua chu ky telemetry (co tre 1.5s),
+         * khong ban thua khi Node dang gui Telemetry deu dan. */
+        uint32_t silence_ms = (uint32_t)period_s * 1000U + 1500U;
+        if (silence_ms < GW_HEARTBEAT_PERIOD_MS) silence_ms = GW_HEARTBEAT_PERIOD_MS;
+        if (silence_ms > GW_HEARTBEAT_ONLINE_MAX_MS) silence_ms = GW_HEARTBEAT_ONLINE_MAX_MS;
+        return (uint32_t)(now_ms - state->last_seen_ms) >= silence_ms &&
+               (uint32_t)(now_ms - state->last_heartbeat_ms) >= GW_HEARTBEAT_PERIOD_MS;
+    }
+    /* Node dang offline: gian chu ky tham do 0xC3 len 15s de tranh chiem song LoRa */
+    return (uint32_t)(now_ms - state->last_heartbeat_ms) >= GW_HEARTBEAT_OFFLINE_PERIOD_MS;
 }
 
 uint16_t gateway_state_begin_heartbeat(gateway_state_t *state, uint32_t now_ms)
